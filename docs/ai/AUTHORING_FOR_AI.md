@@ -64,6 +64,19 @@ new one, which NPDev refuses as destructive. **User says "rename X to Y" → alw
 for a never-run model). Removing a field or concept is also destructive; never remove one because
 it "looks unused" -- ask.
 
+## What a business app must do by itself
+
+Check every line that fits the request: only storing what people type is not enough.
+
+- **Selling lowers the stock.** Never a stock number typed by hand: `received` (sum of entries) and `sold` (sum of sale lines) are `rollups`, `inStock` is `"derivedExpression":"received - sold"`, and the invariant `inStock >= 0` refuses a sale above the stock. See the shop example.
+- **Two fields compared** ("running low"): a query cannot; filter on a boolean `derivedExpression`.
+- **The price comes by itself:** `"defaultExpression":"parentField('product','price')"` on the line.
+- **"Mine":** a record about a person who signs in has a `login` field (their user name). A record they own: `"defaultExpression":"$user.id"` plus `access`. A list of theirs: `"where":"worker.login == $user.id"`.
+- **Approval:** the person who asks may write only while it waits (`"write":"$user.roles.contains('Manager') || owner == $user.id && status == 'Pending'"`), and the transition has a `guard`.
+- **From and to:** an invariant `endDate >= startDate`.
+- **A list nobody can open is not delivered:** every query the person asked for is a screen in an experience.
+- What you leave out goes in `couldNotExpress`, in plain words.
+
 ## Which block do I use?
 
 NPDev has twelve nouns. Ask the questions in order and stop at the first yes:
@@ -88,7 +101,7 @@ Never invent a thirteenth block: if none fits, you are describing a field, a ste
 | Event | `events[]` (or nested in a concept) | A broadcast fact; emitted by a flow step or a lifecycle transition. |
 | Event-triggered flow | `flows[]` with `trigger` | "when event X → do Y": a flow whose `trigger` is `{"event":"X"}` (optional `condition`) runs by itself whenever X is published. |
 | Function | `functions[]` | A named pure computation: `{"name":"surgeFactor","params":[{"name":"zone","type":"decimal"}],"returns":"decimal","body":"round(min(zone * 3, 3), 2)"}`, then call `surgeFactor(x)` in any expression (a pack's: `pack::name`). The body reads only its parameters. |
-| Query / Panel | `queries[]` / a `kind: "custom"` entry of `screens[]` with a `panel` block | A named filtered list; a hand-designed screen. Only when the generic UI is not enough. Server logic for a panel button is a flow (`"expose":"ui"`). |
+| Query / Panel | `queries[]` / a `kind: "custom"` entry of `screens[]` with a `panel` block | A named filtered list; a hand-designed screen. A query with no required parameter already appears as a ready list on its concept's screen. Server logic for a panel button is a flow (`"expose":"ui"`). |
 
 ## Totals, reports and reactions
 
@@ -100,7 +113,7 @@ Exact shapes (verified); copy them, do not invent keys.
 - **Stored total over child rows** (on the parent concept, which also declares the numeric field):
   `"rollups":[{"field":"totalDonated","from":"Donation","via":"donor","fn":"sum","of":"amount"}]`.
   `via` = the child's reference field to this concept; `fn: count` takes no `of`.
-- **List or report:** `"queries":[{"name":"LowStock","concept":"Product","where":"stock < 5","orderBy":["stock"]}]`,
+- **List or report:** `"queries":[{"name":"LowStock","concept":"Product","where":"isLow == true","orderBy":["inStock"]}]`,
   grouped: `{"name":"BySeller","concept":"Sale","groupBy":["seller"],"aggregates":[{"name":"total","fn":"sum","field":"amount"}]}`.
   `where` and `orderBy[]` entries are plain strings. A `groupBy[]` entry is a field name string OR, for a
   date/datetime field, `{"field":"createdAt","bucket":"month"}` (`bucket` required: day|week|month|quarter|year).

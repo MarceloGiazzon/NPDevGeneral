@@ -104,18 +104,20 @@ l2 = make("rep", P + "sales_order_lines", {"orderId": oid, "productId": p2.get("
 check("line total is derived: 3 x 10 = 30", float(l1.get("lineTotal", -1)) == 30, l1)
 refused("quantity 0 is refused", "rep", P + "sales_order_lines", {"orderId": oid, "productId": p1.get("id"), "quantity": 0, "unitPrice": 10})
 refused("a negative unit price on a line is refused", "rep", P + "sales_order_lines", {"orderId": oid, "productId": p1.get("id"), "quantity": 1, "unitPrice": -5})
-refused("a line for a missing order is refused", "rep", P + "sales_order_lines", {"orderId": str(uuid.uuid4()), "productId": p1.get("id"), "quantity": 1, "unitPrice": 1})
+refused("a line for a missing order is refused", "rep", P + "sales_order_lines", {"orderId": str(uuid.uuid4()), "productId": p1.get("id"), "quantity": 1, "unitPrice": 1}, codes=(403, 422))
 
 s, body = call("plain", "GET", P + "sales_orders")
 check("a user with no sales role cannot see the order", s in (401, 403) or ("SO1" + R) not in json.dumps(body), s)
 
 # order lifecycle
-move("rep", P + "sales_orders", oid, "CONFIRMED")
+move("rep", P + "sales_orders", oid, "CONFIRMED", ok=False)
+move("mgr", P + "sales_orders", oid, "CONFIRMED")
 move("rep", P + "sales_orders", oid, "DRAFT", ok=False)
 o2 = make("rep", P + "sales_orders", {"orderNumber": "SO2" + R, "customerId": cid})
 move("rep", P + "sales_orders", o2.get("id"), "CANCELLED")
 move("rep", P + "sales_orders", o2.get("id"), "CONFIRMED", ok=False)
-move("rep", P + "sales_orders", oid, "INVOICED")
+move("rep", P + "sales_orders", oid, "INVOICED", ok=False)
+move("mgr", P + "sales_orders", oid, "INVOICED")
 move("rep", P + "sales_orders", oid, "CANCELLED", ok=False)
 
 # invoices

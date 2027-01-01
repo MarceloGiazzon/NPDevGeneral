@@ -170,7 +170,7 @@ final class CallerQueryExecutor {
         return null;
     }
 
-    private static List<String> referencedFields(ConceptQuery.Filter filter) {
+    static List<String> referencedFields(ConceptQuery.Filter filter) {
         if (filter.value() instanceof ConceptQuery.Distance distance) {
             return distance.coordinates().stream()
                     .filter(ConceptQuery.DistanceOperand::isField)

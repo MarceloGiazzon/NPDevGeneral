@@ -45,6 +45,24 @@ class BusinessUiScreenScriptsTest {
         runNodeTest(Path.of("src/test/js/panel-actions-offered.test.cjs"));
     }
 
+    /** A lifecycle's status field offers only the moves this person may make from the record's state. */
+    @Test
+    void aStatusFieldOffersOnlyTheMovesThePersonMayMake() throws Exception {
+        runNodeTest(Path.of("src/test/js/status-choices.test.cjs"));
+    }
+
+    /** My tasks, Executions and hand-made pages keep the app's own menu and the way home. */
+    @Test
+    void standalonePagesKeepTheAppsMenu() throws Exception {
+        runNodeTest(Path.of("src/test/js/shell-app-nav.test.cjs"));
+    }
+
+    /** A concept's ready lists: who is offered each one, how it pages, and what an export of it holds. */
+    @Test
+    void readyListsAreOfferedPagedAndExportedAsTheQueryAnswers() throws Exception {
+        runNodeTest(Path.of("src/test/js/ready-lists.test.cjs"));
+    }
+
     private static void runNodeTest(Path nodeTest) throws Exception {
         Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
         assertTrue(Files.exists(nodeTest), "the node test is part of the repo: " + nodeTest.toAbsolutePath());

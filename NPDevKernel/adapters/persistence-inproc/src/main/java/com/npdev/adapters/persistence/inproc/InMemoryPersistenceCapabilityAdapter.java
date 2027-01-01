@@ -113,10 +113,14 @@ public final class InMemoryPersistenceCapabilityAdapter
         if (stored != null) {
             Map<String, Object> merged = new LinkedHashMap<>(stored);
             merged.putAll(record);
-            if (updateOnly && !record.containsKey("version")) {
-                // REG-263: a modified row moves to the next version, as the REST PUT's does.
-                Object previous = stored.get("version");
-                merged.put("version", (previous instanceof Number number ? number.longValue() : 0L) + 1);
+            Object previous = stored.get("version");
+            if (previous instanceof Number || (updateOnly && previous == null)) {
+                // REG-263: a written-over row moves to the next version, whatever the write mode. A higher version
+                // the caller named is kept; one read before never moves the row back.
+                long next = (previous instanceof Number number ? number.longValue() : 0L) + 1;
+                if (!(record.get("version") instanceof Number named && named.longValue() >= next)) {
+                    merged.put("version", next);
+                }
             }
             record.clear();
             record.putAll(merged);

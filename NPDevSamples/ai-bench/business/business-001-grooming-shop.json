@@ -1,0 +1,54 @@
+{
+  "id": "business-001",
+  "tier": "business",
+  "title": "Dog grooming salon with a shop",
+  "language": "English",
+  "checks": "grooming",
+  "prompt": "I own a small dog grooming salon that also sells pet products. There are two groomers, one person at the counter, and me. I want a web app where:\n\n1. I keep my customers (name, phone, e-mail) and each customer's dogs (name, breed, size, allergies).\n2. We book grooming appointments: which dog, which groomer, start and end time. The same groomer must never have two appointments at the same time.\n3. We sell products (shampoo, food, toys) and services (bath, haircut). A sale has several lines and a total.\n4. I know how many units of each product are left, and which products are running low.\n5. My employees ask for vacation days in the app, and only I approve or refuse them.\n6. Each person has a to-do list.\n\nAccess rules: I am the manager and see everything. An employee sees and changes only their own vacation requests and their own to-do items, and must not be able to see or change another employee's. When an employee creates a to-do item or a vacation request and leaves the person empty, it is their own.\n\nPlease keep it simple.",
+  "behaviours": [
+    {
+      "id": "sale-lowers-stock",
+      "text": "selling a product lowers the number of units left"
+    },
+    {
+      "id": "oversell-refused",
+      "text": "selling more units than are left is refused"
+    },
+    {
+      "id": "removed-sale-gives-stock-back",
+      "text": "removing a sale gives its units back to stock"
+    },
+    {
+      "id": "low-list-right",
+      "text": "a list of running-low products holds the low product and not the well-stocked one"
+    },
+    {
+      "id": "low-list-in-menu",
+      "text": "that list opens from the app's menu"
+    },
+    {
+      "id": "sale-total",
+      "text": "a sale with several lines shows their total"
+    },
+    {
+      "id": "no-double-booking",
+      "text": "the same groomer cannot have two appointments at the same time, another groomer can"
+    },
+    {
+      "id": "own-vacation-only",
+      "text": "an employee sees their own vacation requests and not another employee's"
+    },
+    {
+      "id": "own-todo-only",
+      "text": "an employee sees and changes their own to-do items and not another employee's"
+    },
+    {
+      "id": "empty-person-is-me",
+      "text": "a vacation request or to-do item with the person left empty is the creator's own"
+    },
+    {
+      "id": "only-manager-approves",
+      "text": "an employee cannot approve a vacation request and the manager can"
+    }
+  ]
+}

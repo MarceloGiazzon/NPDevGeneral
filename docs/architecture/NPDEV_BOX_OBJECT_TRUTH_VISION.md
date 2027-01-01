@@ -10,7 +10,7 @@ Accepted as the Phase 0 doctrine for the NPDev new vision.
 > manifests are a generator **output** (`npdev/box/box-manifest.json`, `BoxManifestEmitter`, `npdev-box-manifest.v2`) derived from the
 > compiled model; `config.json` is validated by `NPDevContract/schemas/config.schema.json` (generator, bootstrap, artifact, runtime
 > keys), not a governance document; the "Customization Registry" is realized as `extension-inventory.json`; promotion is app-wide
-> (`PromotionStateService` tracks one current stage per app, evidence required from S5 and ADMIN from S7) rather than per Box or Object;
+> (`PromotionStateService` tracks one current stage per app, an administrator for every advance, evidence from S5 and the ADMIN role itself from S7) rather than per Box or Object;
 > and `schemas/ai/truth-classification.schema.json`'s extra dimensions are unreferenced.
 
 ## Purpose

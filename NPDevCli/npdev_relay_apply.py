@@ -41,6 +41,7 @@ from pathlib import Path
 
 import npdev_relay_authoring as authoring
 import npdev_relay_codepolicy as codepolicy
+import npdev_relay_complete as complete
 import npdev_relay_engine as engine
 import npdev_relay_files as files
 import npdev_relay_pages as pages_mod
@@ -127,8 +128,9 @@ def apply_round(session: dict, number: int | None, confirmed, parent_dir=None) -
     if unconfirmed:
         return _refuse("confirmation-required", missing=sorted(unconfirmed))
     if session["intent"] == "create":
-        return _with_config_report(_apply_create(session, number, entry, model_text, parent_dir, extra, config_changes),
-                                   config_skipped)
+        accounts = any(f.get("code") == complete.ACCOUNTS_CODE for f in result.get("findings") or [])
+        return _with_config_report(_apply_create(session, number, entry, model_text, parent_dir, extra, config_changes,
+                                                 accounts), config_skipped)
     return _with_config_report(_apply_change(session, number, entry, model_text, manifest, set(confirmed or ()), extra,
                                              config_changes, accepted_code), config_skipped)
 
@@ -187,6 +189,15 @@ def _config_op(root: Path, changes: list) -> tuple:
             raise ConfigWriteError(f"{prop}: {exc}") from exc
     applied = [{"property": prop, "value": value} for prop, value, _writer in changes]
     return ("config.json", new_text.encode("utf-8")), applied, []
+
+
+def _accounts_op(root: Path, config_op: tuple | None) -> tuple:
+    """config.json saying people sign in with a username and password (`defaults.auth.mode` = jwt), on top of the
+    settings the owner ticked. ValueError when the scaffold's own config.json cannot be read."""
+    text = config_op[1].decode("utf-8") if config_op else (Path(root) / "config.json").read_text(encoding="utf-8")
+    config = json.loads(text)
+    config.setdefault("defaults", {})["auth.mode"] = "jwt"
+    return "config.json", (json.dumps(config, indent=2) + "\n").encode("utf-8")
 
 
 def _with_config_report(payload: dict, skipped: list) -> dict:
@@ -371,7 +382,7 @@ def _plain_folder_name(name: str) -> bool:
 
 
 def _apply_create(session: dict, number: int, entry: dict, model_text: str, parent_dir, extra: dict | None = None,
-                  config_changes: list | None = None) -> dict:
+                  config_changes: list | None = None, accounts: bool = False) -> dict:
     target = session.get("appDir")
     wrapper = None  # the app's own folder, when this call is the one that makes it
     if not target:
@@ -391,7 +402,7 @@ def _apply_create(session: dict, number: int, entry: dict, model_text: str, pare
     existed = target_path.exists()
     cli = engine._cli_module()
     init_args = argparse.Namespace(name=str(target_path), from_sample=None, engine="h2local", json=True,
-                                   externally_provisioned=False)
+                                   externally_provisioned=False, auth_mode="jwt" if accounts else None)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             code = cli.run_init(init_args)
@@ -408,7 +419,9 @@ def _apply_create(session: dict, number: int, entry: dict, model_text: str, pare
 
     try:
         config_op, config_applied, config_skipped = _config_op(target_path, config_changes or [])  # the scaffold's own config.json
-    except ConfigWriteError as exc:
+        if accounts:
+            config_op = _accounts_op(target_path, config_op)
+    except (ConfigWriteError, OSError, ValueError) as exc:
         _abandon()
         return _refuse("config-write-refused", detail=str(exc))
     try:
@@ -448,6 +461,8 @@ def _apply_create(session: dict, number: int, entry: dict, model_text: str, pare
         done["configApplied"] = config_applied
     if config_skipped:
         done["configSkipped"] = config_skipped
+    if accounts:
+        done["authMode"] = "jwt"
     return done
 
 

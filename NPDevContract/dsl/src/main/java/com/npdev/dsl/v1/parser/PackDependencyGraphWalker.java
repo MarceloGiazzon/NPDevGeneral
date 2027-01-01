@@ -263,6 +263,9 @@ final class PackDependencyGraphWalker {
                 throw ModelSourceResolver.error(modelFile, path, "Pack import must declare exactly one of "
                         + "'$ref' (a local file) or 'from' (a remote coordinate, PK-5) -- never both, never neither");
             }
+            if (packRef.has("provides")) {
+                throw ModelSourceResolver.error(modelFile, path + "/provides", ModelSourceResolver.MISPLACED_PROVIDES);
+            }
 
             Path packFile;
             String fromCoordinate = "";

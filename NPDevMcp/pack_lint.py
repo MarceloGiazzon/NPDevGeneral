@@ -239,16 +239,18 @@ def _derived(concept: dict, out: list) -> None:
                     f"Make '{name}' required with default 0, or guard the expression."))
 
 
-def _cascade(concept: dict, out: list) -> None:
-    """REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules."""
+def _cascade(model: dict, concept: dict, out: list) -> None:
+    """REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules. A parent with its
+    own access.delete is the fix this finding asks for: who may delete the parent decides for its children too."""
     guard = "access.delete" if _access(concept, "delete") else (
         "the parentField rule in access.write" if "parentField(" in _access(concept, "write") else "")
     if not guard:
         return
+    guarded = [c.get("name") for c in _concepts(model) if _access(c, "delete")]
     for fld in _fields(concept):
         ref = fld.get("reference")
         on_delete = ref.get("onDelete") if isinstance(ref, dict) else None
-        if on_delete in ("cascade", "nullify"):
+        if on_delete in ("cascade", "nullify") and ref.get("target") not in guarded:
             target = ref.get("target")
             out.append(_diag(
                 "warning", "LINT_CASCADE_BYPASSES_RULE", f"/concepts/{concept['name']}/fields/{fld['name']}",
@@ -318,7 +320,7 @@ def lint_model(model: Any, files: "dict[str, str] | None" = None, main: str = "m
         _owner_write(concept, out)
         _children(model, concept, out)
         _derived(concept, out)
-        _cascade(concept, out)
+        _cascade(model, concept, out)
     _promise(model, out)
     if origin:
         where: dict = {}

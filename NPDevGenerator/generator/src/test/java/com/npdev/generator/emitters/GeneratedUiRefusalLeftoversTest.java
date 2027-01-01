@@ -173,6 +173,7 @@ class GeneratedUiRefusalLeftoversTest {
                 let admin = false, sent = null;
                 const ctx = { document: { createElement: makeEl }, NPDevI18n: { t: (id, text) => text },
                   mayStartInAnyState: () => admin,
+                  writeRefused: () => false,
                   button: (label, cls, onClick) => Object.assign(makeEl('button'), { click: onClick }),
                   createDeclaredPanelRow: (panel, ds, data) => { sent = data; },
                   state: { manifest: { concepts: [ { conceptName: 'Ticket', fields: [
@@ -245,7 +246,7 @@ class GeneratedUiRefusalLeftoversTest {
                 assert.strictEqual(draw().children[0].children[1].draggable, false, 'no update permission: nothing moves');
                 console.log('done');
                 """, template("static-assets/business-ui/views/board.js"),
-                functions(app, 2, "viewContext", "rowMayBeUpdated"));
+                functions(app, 2, "viewContext", "rowMayBeUpdated", "mayTakeTransition"));
     }
 
     // ---------------------------------------------------------------- account references --

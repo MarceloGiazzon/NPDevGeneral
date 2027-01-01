@@ -218,13 +218,17 @@ def build_card(entry: dict, by_id: dict[str, dict] | None = None) -> tuple[dict 
     if points:
         provides["extendPoints"] = points
     tokens_in_use, capabilities_needed = transitive_needs(entry, by_id)
-    parts = []
+    # a piece of the model ROOT, as the contract wants it: `provides` is the app's own key, a packs[] entry takes only
+    # `from`/`as`. An AI copies the card as it stands (2027-01-01: `provides` inside packs[] failed validation).
+    fragment: dict = {"packs": [{"from": f'{NPR_URL}//packs/{entry["id"]}@{entry["id"]}-{entry["version"]}'}]}
+    provides_app: dict = {}
     if tokens_in_use:
-        parts.append('"roleBindings": {' + ", ".join(f'"{t}": "<YourRole>"' for t in tokens_in_use) + "}")
+        provides_app["roleBindings"] = {t: "<YourRole>" for t in tokens_in_use}
     if capabilities_needed:   # an app-level list of names, the shape provides.capabilities takes (the workshop consumer writes the same)
-        parts.append('"capabilities": [' + ", ".join(f'"{c}"' for c in capabilities_needed) + "]")
-    binding = (', "provides": {' + ", ".join(parts) + "}") if parts else ""
-    use = f'{{"from": "{NPR_URL}//packs/{entry["id"]}@{entry["id"]}-{entry["version"]}"{binding}}}'
+        provides_app["capabilities"] = capabilities_needed
+    if provides_app:
+        fragment["provides"] = provides_app
+    use = json.dumps(fragment, separators=(",", ":"))
     limit = entry.get("limit") or "no limit was recorded for this pack"
     card = {"id": entry["id"], "version": entry["version"], "trust": entry["trust"], "need": cut(entry["need"], 120),
             "provides": provides, "use": cut(use, 600), "limit": cut(limit, 200)}
@@ -382,11 +386,12 @@ def readme_section(entries: list[dict]) -> str:
         "1. **Index** - one line per pack (`id|kind|area|trust|need|requires:...`, trust is `draft`, `verified` or `certified`):",
         f"   {NPR_RAW}/l0.txt",
         "2. **Card** - about 300 tokens per pack: concepts with key fields and states, roles to bind, flows, events, screens, "
-        "the exact `packs[]` line to consume it, and its main limit:",
+        "the exact piece of the model to add to consume it, and its main limit:",
         f"   {NPR_RAW}/cards/<id>.json  (for example {NPR_RAW}/cards/{example}.json)",
         "",
-        "Read the index, pick the packs that match the need, read only their cards, then put the `use` line of each card "
-        "in the model's `packs[]`. Prefer a catalog pack to re-modelling what it already covers.",
+        "Read the index, pick the packs that match the need, read only their cards, then merge the `use` block of each card "
+        "into the model: its `packs` entry into `packs[]`, its `provides` into the model's own `provides` (a key of the "
+        "model, never of a `packs[]` entry). Prefer a catalog pack to re-modelling what it already covers.",
         "",
     ]
     return "\n".join(parts)

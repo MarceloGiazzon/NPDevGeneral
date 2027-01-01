@@ -1,0 +1,46 @@
+{"namespace":"trial.shop","dslVersion":"3.0.0","version":"1.0",
+"roles":[
+{"name":"Manager","concepts":{"Product":["read","create","update","delete"],"StockEntry":["read","create","update","delete"],"Sale":["read","create","update","delete"],"SaleLine":["read","create","update","delete"],"Worker":["read","create","update","delete"],"Visit":["read","create","update","delete"]}},
+{"name":"Seller","concepts":{"Product":["read"],"StockEntry":["read"],"Sale":["read","create","update"],"SaleLine":["read","create","update","delete"],"Worker":["read"],"Visit":["read","create","update"]}}],
+"concepts":[
+{"name":"Product","fields":[
+{"name":"name","type":"string","required":true},
+{"name":"kind","type":"enum","required":true,"enumValues":["Product","Service"]},
+{"name":"price","type":"decimal","required":true,"min":0},
+{"name":"reorderLevel","type":"integer","min":0,"default":0},
+{"name":"received","type":"integer"},
+{"name":"sold","type":"integer"},
+{"name":"inStock","type":"integer","derivedExpression":"kind == 'Service' ? 0 : received - sold"},
+{"name":"isLow","type":"boolean","derivedExpression":"kind == 'Product' && inStock <= reorderLevel"}],
+"rollups":[
+{"field":"received","from":"StockEntry","via":"product","fn":"sum","of":"quantity"},
+{"field":"sold","from":"SaleLine","via":"product","fn":"sum","of":"quantity"}],
+"invariants":[{"name":"EnoughStock","expr":"inStock >= 0"}]},
+{"name":"StockEntry","fields":[
+{"name":"product","type":"reference","required":true,"reference":{"target":"Product"}},
+{"name":"quantity","type":"integer","required":true}]},
+{"name":"Sale","softDelete":true,"fields":[
+{"name":"soldAt","type":"datetime","defaultExpression":"now()"},
+{"name":"total","type":"decimal"}],
+"rollups":[{"field":"total","from":"SaleLine","via":"sale","fn":"sum","of":"lineTotal"}]},
+{"name":"SaleLine","softDelete":true,"fields":[
+{"name":"sale","type":"reference","required":true,"reference":{"target":"Sale","onDelete":"cascade"}},
+{"name":"product","type":"reference","required":true,"reference":{"target":"Product"}},
+{"name":"quantity","type":"integer","required":true,"min":1},
+{"name":"unitPrice","type":"decimal","min":0,"defaultExpression":"parentField('product','price')"},
+{"name":"lineTotal","type":"decimal","derivedExpression":"quantity * unitPrice"}]},
+{"name":"Worker","fields":[
+{"name":"name","type":"string","required":true},
+{"name":"login","type":"string","unique":true}]},
+{"name":"Visit","fields":[
+{"name":"worker","type":"reference","required":true,"reference":{"target":"Worker"}},
+{"name":"startsAt","type":"datetime","required":true},
+{"name":"minutes","type":"integer","required":true,"min":5}],
+"invariants":[{"name":"WorkerFree","expr":"!conflicts(worker, startsAt, minutes, id)"}]}],
+"queries":[
+{"name":"RunningLow","concept":"Product","where":"isLow == true","orderBy":["inStock"]},
+{"name":"MyVisits","concept":"Visit","where":"worker.login == $user.id","orderBy":["startsAt"]}],
+"screens":[
+{"name":"my-visits","title":"My visits","kind":"list","query":"MyVisits","columns":["startsAt","minutes"]},
+{"name":"running-low","title":"Running low","kind":"list","query":"RunningLow","columns":["name","inStock"]}],
+"experiences":[{"name":"team","for":["Manager","Seller"],"home":"my-visits","backOffice":true,"navigation":[{"screen":"my-visits","label":"My visits"},{"screen":"running-low","label":"Running low"}]}]}

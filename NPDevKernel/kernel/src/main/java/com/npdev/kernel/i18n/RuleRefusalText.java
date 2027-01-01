@@ -112,6 +112,36 @@ public final class RuleRefusalText {
                 .replace("{fields}", labels(concept, fields, language));
     }
 
+    /** A change or delete of a record whose lifecycle state is terminal. */
+    public static String recordClosed(CompiledSettings settings, CompiledConcept concept, String statusField,
+                                      String state, String locale) {
+        String language = language(settings, locale);
+        return textOr(language, "server.rule.closed",
+                "This record is {state}, a final state: only an administrator can change or delete it.",
+                "Este registro est\u00e1 como {state}, um estado final: s\u00f3 um administrador pode "
+                        + "alter\u00e1-lo ou exclu\u00ed-lo.")
+                .replace("{state}", option(concept, statusField, state, language));
+    }
+
+    /** A file field was given something that is not a file of the caller's to attach. */
+    public static String fileRefused(CompiledSettings settings, CompiledConcept concept, String field, String locale) {
+        String language = language(settings, locale);
+        return textOr(language, "server.rule.file",
+                "{field} does not take this file. Upload the file again.",
+                "{field} n\u00e3o aceita este arquivo. Envie o arquivo novamente.")
+                .replace("{field}", labels(concept, List.of(field), language));
+    }
+
+    /** A total or group asked about a value this person is not shown on every record. */
+    public static String fieldNotShown(CompiledSettings settings, CompiledConcept concept, String field, String locale) {
+        String language = language(settings, locale);
+        return textOr(language, "server.rule.hiddenField",
+                "{field} is not shown to you on every record, so it cannot be used to total or group records.",
+                "{field} n\u00e3o aparece para voc\u00ea em todos os registros, ent\u00e3o n\u00e3o pode ser usado "
+                        + "para totalizar ou agrupar registros.")
+                .replace("{field}", labels(concept, List.of(field), language));
+    }
+
     /** The asked-for locale, else the app's own, else English. */
     private static String language(CompiledSettings settings, String locale) {
         if (locale != null && !locale.isBlank()) {
@@ -119,6 +149,15 @@ public final class RuleRefusalText {
         }
         String declared = settings == null ? null : settings.getLocale();
         return declared == null || declared.isBlank() ? "en" : declared.trim();
+    }
+
+    /** {@link #text}, with the two supported languages for an id the platform catalogue does not carry. */
+    private static String textOr(String language, String id, String english, String portuguese) {
+        String declared = text(language, id);
+        if (declared != null) {
+            return declared;
+        }
+        return language.toLowerCase(Locale.ROOT).startsWith("pt") ? portuguese : english;
     }
 
     private static String text(String language, String id) {

@@ -108,6 +108,10 @@ PREVIEW_TEMPLATES = {
     "SECURITY:permissionRequirements": "The permissions needed to use {concept} change: from {from_text} to {to_text}.",
     "AI_SECURITY_NOTE": "The AI says about access: {text}",
     "COULD_NOT_EXPRESS": "The AI could not do this part: {text}",
+    # what NPDev added to the answer itself (npdev_relay_complete)
+    "PACK_ADDED": "NPDev also added the pack {pack}, because {needed_by} needs it.",
+    "PACK_ROLE_BOUND": "People with your role {appRole} get what the pack {pack} gives its role {role}.",
+    "ACCOUNTS_SIGN_IN": "People sign in to this app with a username and a password.",
 }
 
 
@@ -791,6 +795,22 @@ def _add_ai_notes(lines: list, warnings: list, ai_manifest) -> None:
         warnings.append(_warning(f"AI_SECURITY_NOTE:{index}", "AI_SECURITY_NOTE", False, text=text))
     for index, text in enumerate(could_not, 1):
         warnings.append(_warning(f"COULD_NOT_EXPRESS:{index}", "COULD_NOT_EXPRESS", False, text=text))
+
+
+def add_completion_notes(preview: dict, findings: list) -> None:
+    """What NPDev added to the answer by itself (the findings of npdev_relay_complete), said to the person."""
+    lines, warnings = preview.get("lines"), preview.get("warnings")
+    if not isinstance(lines, list) or not isinstance(warnings, list):
+        return
+    for finding in findings:
+        code, detail = finding.get("code"), finding.get("detail") or {}
+        if code == "pack-added":
+            lines.append(_line("PACK_ADDED", pack=detail["pack"], needed_by=detail["neededBy"]))
+        elif code == "accounts-sign-in":
+            lines.append(_line("ACCOUNTS_SIGN_IN"))
+        elif code == "pack-role-bound":
+            warnings.append(_warning(f"PACK_ROLE_BOUND:{detail['pack']}:{detail['role']}", "PACK_ROLE_BOUND", False, **detail))
+    preview["sentences"] = [line["text"] for line in lines]
 
 
 def _capped(lines: list, built: list, count_label: tuple) -> None:

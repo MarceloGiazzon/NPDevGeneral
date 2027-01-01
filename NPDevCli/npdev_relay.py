@@ -306,7 +306,7 @@ def _run_ingest(args) -> int:
     if args.file:
         if session is None:
             raise AiConfigError("files can only be read into a saved conversation; start one first")
-        number = args.round or len(session["rounds"])
+        number = engine.answer_round(session, args.round)
         raw, pre = engine.raw_from_files(args.file, session["code"], number, session["phase"])
         result = engine.ingest(code, raw, source=args.source, round_number=args.round, pre_findings=pre) if raw else \
             _nothing_readable(session, number, pre)

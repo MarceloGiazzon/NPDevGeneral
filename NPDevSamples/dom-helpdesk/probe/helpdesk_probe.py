@@ -131,7 +131,7 @@ refused("an unknown priority is refused", "req", P + "tickets", ticket("3", prio
 refused("a ticket for a missing category is refused", "req", P + "tickets", ticket("4", categoryId=str(uuid.uuid4())))
 refused("a duplicate ticket number is refused", "req", P + "tickets", ticket("1"), (409, 422))
 c1 = make("req", P + "ticket_comments", {"ticketId": tid, "authorName": "Rita", "body": "It says my password is wrong."})
-refused("a comment on a missing ticket is refused", "req", P + "ticket_comments", {"ticketId": str(uuid.uuid4()), "authorName": "x", "body": "x"})
+refused("a comment on a missing ticket is refused", "req", P + "ticket_comments", {"ticketId": str(uuid.uuid4()), "authorName": "x", "body": "x"}, codes=(403, 422))
 refused("an empty comment is refused", "req", P + "ticket_comments", {"ticketId": tid, "authorName": "Rita"})
 s, cb = call("agent", "GET", P + "ticket_comments?limit=1000")
 crow = cb.get("rows", []) if isinstance(cb, dict) else (cb or [])

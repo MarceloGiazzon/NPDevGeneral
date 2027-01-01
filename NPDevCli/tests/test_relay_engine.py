@@ -59,6 +59,10 @@ class EngineCase(unittest.TestCase):
         self.validation = mock.patch.object(engine, "run_validation", return_value=PASSED)
         self.validation_mock = self.validation.start()
         self.addCleanup(self.validation.stop)
+        # The public pack catalog (network or a cached copy) is what completes an answer's packs: no test reads it.
+        catalog = mock.patch.object(engine, "_catalog_for_completion", return_value=None)
+        catalog.start()
+        self.addCleanup(catalog.stop)
 
     def start(self, **extra) -> dict:
         args = dict(intent="create", ask="A shop with customers and orders", new_app_name="shop")
@@ -152,6 +156,38 @@ class IngestTests(EngineCase):
         older = engine.ingest(code, answer(code, 1, prose="A different sentence."), source="paste")
         self.assertEqual(older["outcome"], "READY")
         self.assertIn("older-round-accepted", [f["code"] for f in older["findings"]])
+
+    def test_a_second_answer_to_an_answered_round_gets_a_round_of_its_own(self):
+        code = self.start()["code"]
+        engine.ingest(code, answer(code, 1), source="paste")
+        stored = (sessions.round_dir(code, 1) / "answer-raw.txt").read_bytes()
+        prompt = engine.stored_prompt(code)["prompt"]
+        again = engine.ingest(code, answer(code, 2, prose="As you asked, one more change."), source="paste")
+        self.assertEqual(again["outcome"], "READY")
+        self.assertEqual(again["session"]["expectedRound"], 2)
+        self.assertEqual((sessions.round_dir(code, 1) / "answer-raw.txt").read_bytes(), stored)
+        self.assertEqual([r["outcome"] for r in sessions.load(code)["rounds"]], ["READY", "READY"])
+        self.assertEqual(engine.stored_prompt(code)["prompt"], prompt)   # NPDev wrote no new one
+        engine.ingest(code, answer(code, 2, prose="And another."), source="paste", round_number=1)   # named, and taken
+        self.assertEqual((sessions.round_dir(code, 1) / "answer-raw.txt").read_bytes(), stored)
+        self.assertEqual(len(sessions.load(code)["rounds"]), 3)
+
+    def test_what_is_not_an_answer_opens_no_round(self):
+        out = self.start()
+        engine.ingest(out["code"], answer(out["code"], 1), source="paste")
+        echoed = engine.ingest(out["code"], out["prompt"], source="clipboard-watch")
+        self.assertEqual(echoed["outcome"], "PROMPT_ECHO")
+        self.assertEqual(len(sessions.load(out["code"])["rounds"]), 1)
+
+    def test_a_dropped_file_after_an_answer_is_filed_as_the_new_round(self):
+        code = self.start()["code"]
+        engine.ingest(code, answer(code, 1), source="paste")
+        path = self.dir / "model.json"
+        path.write_text(SEED_MODEL, encoding="utf-8")
+        raw, pre = engine.raw_from_files([str(path)], code, engine.answer_round(sessions.load(code)))
+        result = engine.ingest(code, raw, source="drop", pre_findings=pre)
+        self.assertNotIn("older-round-accepted", [f["code"] for f in result["findings"]])
+        self.assertEqual(len(sessions.load(code)["rounds"]), 2)
 
     def test_a_watcher_capture_with_no_file_does_not_move_the_round(self):
         # The exact shape of the instruction text the clipboard watcher took for an answer on 2026-11-20: our markers

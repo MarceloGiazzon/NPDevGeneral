@@ -27,9 +27,9 @@ import java.util.UUID;
  *
  * <p>Gate rules, deliberately bounded by what is honestly enforceable at runtime: stages can only be
  * advanced one at a time (no skipping); S5+ require non-blank evidence (a test report reference, an
- * evidence summary, an approval rationale); S7 (ReleaseApproved) and S8 (Released) additionally
- * require the caller to hold the platform ADMIN role, so a release claim is always attributable to a
- * real authenticated approver.</p>
+ * evidence summary, an approval rationale); every advance needs an administrator, and S7
+ * (ReleaseApproved) and S8 (Released) the platform ADMIN role itself, so a release claim is always
+ * attributable to a real authenticated approver. A refused attempt is recorded all the same.</p>
  */
 @Service
 public class PromotionStateService {
@@ -81,7 +81,23 @@ public class PromotionStateService {
         return body;
     }
 
+    /**
+     * Only an administrator moves the ladder (ADMIN, or SUPERUSER below S7). It is one record for the whole app and it
+     * only goes forward, so a stage moved by someone else, with whatever "evidence" they typed, could not be taken back.
+     */
+    private static boolean mayAdvanceTo(Stage target, ExecutionContext context) {
+        if (context == null) {
+            return false;
+        }
+        return context.roles().contains("ADMIN")
+                || context.roles().contains("SUPERUSER") && !ADMIN_ROLE_REQUIRED.contains(target);
+    }
+
     private String rejectionReason(Stage current, Stage target, String evidence, ExecutionContext context) {
+        // Asked first: a refused caller learns nothing about where the ladder stands.
+        if (!mayAdvanceTo(target, context)) {
+            return "missing_role: " + target.name() + " requires the ADMIN role";
+        }
         if (target.ordinal() != current.ordinal() + 1) {
             return "stage_skip: must advance from " + current.name() + " to "
                     + Stage.values()[Math.min(current.ordinal() + 1, Stage.values().length - 1)].name()
@@ -89,9 +105,6 @@ public class PromotionStateService {
         }
         if (EVIDENCE_REQUIRED.contains(target) && (evidence == null || evidence.isBlank())) {
             return "missing_evidence: " + target.name() + " requires non-blank evidence";
-        }
-        if (ADMIN_ROLE_REQUIRED.contains(target) && (context == null || !context.roles().contains("ADMIN"))) {
-            return "missing_role: " + target.name() + " requires the ADMIN role";
         }
         return null;
     }

@@ -43,18 +43,28 @@
       let page = 0;
       setStatus(NPDevI18n.t("panels.csv.preparingExport", "Preparing {concept} export…", { concept: concept.displayName }), false);
       while (rows.length < EXPORT_ROW_CAP) {
-        const params = baseQueryParams(concept, panel);
-        params.set("page", String(page));
-        params.set("size", String(EXPORT_PAGE_SIZE));
-        const payload = await fetchJson(concept.endpointBase + "?" + params.toString(), {
-          method: "GET",
-          headers: headers(),
-          onResponse: function (response) { if (readListTruncation(response)) { searchCapped = true; } }
-        });
-        const content = Array.isArray(payload.content) ? payload.content : [];
+        // A ready list on screen is what is exported: its own pages, in its own order.
+        const ready = host.readyPage ? host.readyPage(concept, page, EXPORT_PAGE_SIZE) : null;
+        let content;
+        if (ready) {
+          const answer = ready.read(await fetchJson(ready.url, { method: "GET", headers: headers() }));
+          content = answer.records;
+          total = answer.total;
+        } else {
+          const params = baseQueryParams(concept, panel);
+          params.set("page", String(page));
+          params.set("size", String(EXPORT_PAGE_SIZE));
+          const payload = await fetchJson(concept.endpointBase + "?" + params.toString(), {
+            method: "GET",
+            headers: headers(),
+            onResponse: function (response) { if (readListTruncation(response)) { searchCapped = true; } }
+          });
+          content = Array.isArray(payload.content) ? payload.content : [];
+          total = payload.totalElements;
+        }
         rows.push.apply(rows, content);
-        total = payload.totalElements;
-        if (content.length < EXPORT_PAGE_SIZE) {
+        // (a query with a limit must not be asked past it)
+        if (content.length < EXPORT_PAGE_SIZE || (ready && rows.length >= total)) {
           break;
         }
         page += 1;

@@ -81,9 +81,9 @@ public class PromotionController {
         }
     }
 
-    // Any authenticated caller may attempt to advance (the gate inside PromotionStateService is what
-    // actually enforces the ADMIN requirement for S7/S8, so that a non-admin's attempt is recorded as
-    // a real REJECTED audit event rather than bouncing before it's ever logged).
+    // No role check here: PromotionStateService refuses anyone who is not an administrator, at every
+    // stage, so that the attempt is recorded as a real REJECTED audit event rather than bouncing
+    // before it's ever logged.
     private ExecutionContext requireAdminContextOrAnyAuthenticated(HttpServletRequest request) {
         return runtimeContextService.currentContext(request);
     }

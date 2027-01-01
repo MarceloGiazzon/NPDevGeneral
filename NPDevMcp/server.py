@@ -1603,7 +1603,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "npdev_pack_card",
         "description": (
             "The card of one catalog pack (about 300 tokens): concepts with key fields and states, roles to bind, "
-            "flows, events, screens, the exact packs[] line to consume it, and its main limit."
+            "flows, events, screens, the piece of the model root (packs and provides) that consumes it, and its main limit."
         ),
         "inputSchema": {
             "type": "object",

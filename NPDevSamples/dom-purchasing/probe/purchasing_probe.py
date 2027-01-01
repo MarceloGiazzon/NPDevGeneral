@@ -99,18 +99,20 @@ l2 = make("buyer", P + "purchase_order_lines", {"orderId": oid, "productId": p2.
 check("line total is derived: 3 x 10 = 30", float(l1.get("lineTotal", -1)) == 30, l1)
 refused("quantity 0 is refused", "buyer", P + "purchase_order_lines", {"orderId": oid, "productId": p1.get("id"), "quantity": 0, "unitCost": 10})
 refused("a negative unit cost on a line is refused", "buyer", P + "purchase_order_lines", {"orderId": oid, "productId": p1.get("id"), "quantity": 1, "unitCost": -5})
-refused("a line for a missing order is refused", "buyer", P + "purchase_order_lines", {"orderId": str(uuid.uuid4()), "productId": p1.get("id"), "quantity": 1, "unitCost": 1})
+refused("a line for a missing order is refused", "buyer", P + "purchase_order_lines", {"orderId": str(uuid.uuid4()), "productId": p1.get("id"), "quantity": 1, "unitCost": 1}, codes=(403, 422))
 
 s, body = call("plain", "GET", P + "purchase_orders")
 check("a user with no purchasing role cannot see the order", s in (401, 403) or ("PO1" + R) not in json.dumps(body), s)
 
 # order lifecycle
-move("buyer", P + "purchase_orders", oid, "APPROVED")
+move("buyer", P + "purchase_orders", oid, "APPROVED", ok=False)
+move("mgr", P + "purchase_orders", oid, "APPROVED")
 move("buyer", P + "purchase_orders", oid, "DRAFT", ok=False)
 o2 = make("buyer", P + "purchase_orders", {"orderNumber": "PO2" + R, "supplierId": sid})
 move("buyer", P + "purchase_orders", o2.get("id"), "CANCELLED")
 move("buyer", P + "purchase_orders", o2.get("id"), "APPROVED", ok=False)
-move("buyer", P + "purchase_orders", oid, "RECEIVED")
+move("buyer", P + "purchase_orders", oid, "RECEIVED", ok=False)
+move("mgr", P + "purchase_orders", oid, "RECEIVED")
 move("buyer", P + "purchase_orders", oid, "CANCELLED", ok=False)
 
 # supplier bills

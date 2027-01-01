@@ -3,9 +3,9 @@ package com.npdev.kernel.concepts;
 import java.util.function.Supplier;
 
 /**
- * Marks a write whose values the application itself authors -- a procedure, a trusted action, a data import, a seed
- * run -- as opposed to one whose values a caller typed (form, REST, panel, aggregate). Such a write may create a record
- * in any declared lifecycle state.
+ * Marks work the application itself authors -- a procedure, a trusted action, a data import, a seed run, a public page
+ * -- as opposed to what a caller typed (form, REST, panel, aggregate). Such a write may create a record in any declared
+ * lifecycle state, and such a query may search, filter and sort on fields the caller is not shown.
  *
  * <p>The mark is this thread's, for the length of one call. Nothing a caller sends can set it.
  */

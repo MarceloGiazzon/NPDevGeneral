@@ -235,14 +235,15 @@ public class BusinessUiEmitterBackOfficeTest {
                         "function isOptionalFormField\\(field\\)\\s*\\{\\s*return\\s+!field\\.required\\s*&&\\s*!field\\.requiredWhen\\s*;")
                         .matcher(js).find(),
                 "a required-when field is never folded away");
-        assertTrue(js.contains("columnFilterRow.hidden = !columnFiltersVisible(panel);"),
-                "the column filter row is shut unless asked or a filter is active");
+        assertTrue(js.contains("columnFilterRow.hidden = Boolean(ready) || !columnFiltersVisible(panel);"),
+                "the column filter row is shut unless asked or a filter is active, and always on a ready list");
         // T3 (passo 0): the button that opens the row and what it promises, one assertion per piece (a failing message names it).
         assertTrue(js.replace("\r\n", "\n").contains("function columnFiltersVisible(panel) {\n    return panel.columnFiltersOpen === true || (panel.columnFiltersOpen !== false && columnFiltersActive(panel));"),
                 "the row is open when asked, or by itself while a column filter has a value, until the user shuts it on purpose");
         assertTrue(js.contains("iconButton(platformString(\"app.filter.columnFilters\", \"Filters\"), \"column-filters-toggle\", \"filter\", function () {"),
                 "the Filters button itself: an icon button labelled from the catalogue, class column-filters-toggle");
-        assertTrue(js.contains("filters.appendChild(buildColumnFiltersToggle(panel, section));"),
+        assertTrue(js.contains("const columnFiltersToggle = buildColumnFiltersToggle(panel, section);")
+                        && js.contains("filters.appendChild(columnFiltersToggle);"),
                 "the Filters button sits in the filter bar next to Search");
         assertTrue(js.contains("panel.columnFiltersOpen = !columnFiltersVisible(panel);")
                         && js.contains("row.hidden = !panel.columnFiltersOpen;"),

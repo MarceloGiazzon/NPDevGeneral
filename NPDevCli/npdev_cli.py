@@ -2576,6 +2576,11 @@ def run_init(args: argparse.Namespace) -> int:
     (target / "model.json").write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
 
     shutil.copy2(seed_config_path, target / "config.json")
+    if getattr(args, "auth_mode", None):
+        config_path = target / "config.json"
+        seed_config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        seed_config.setdefault("defaults", {})["auth.mode"] = args.auth_mode
+        config_path.write_text(json.dumps(seed_config, indent=2) + "\n", encoding="utf-8")
 
     # A sample that consumes packs keeps them beside its model (`$ref: packs/<name>/pack.json`); without
     # the folder the copied model could not be resolved. Its `npdev.lock` pins them -- a pack graph

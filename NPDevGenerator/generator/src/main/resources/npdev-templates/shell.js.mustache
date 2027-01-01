@@ -1538,6 +1538,40 @@
     openIfActive(links);
   }
 
+  // The business UI's own entries (Home, Data, Panels) are derived from what this person may open, which only the
+  // business UI can work out. A standalone page (My tasks, Executions, a hand-made page) showed none of them, so the
+  // business UI leaves what it drew here, for this account only: sign-out and a new principal wipe the prefix.
+  function nativeNavKey() {
+    return state.actorId ? OFFLINE_PREFIX + "nav:" + (state.tenantId || "") + "|" + state.actorId : "";
+  }
+
+  function navLanguage() {
+    return window.NPDevI18n && window.NPDevI18n.language ? window.NPDevI18n.language() : "";
+  }
+
+  function rememberNativeNav(native) {
+    var key = nativeNavKey();
+    if (!key || !native.groups || !native.groups.length) return;
+    writeJsonStorage(localStorage, key, { lang: navLanguage(), home: native.home || null, groups: native.groups });
+  }
+
+  // On a standalone page: the way back into the app, plus the entries the business UI last drew for this account (none
+  // yet on a device that never opened it, or after a change of language: the home link still leads there).
+  function renderAppNav(container) {
+    if (!(state.token || state.actorId)) return;
+    var key = nativeNavKey();
+    var kept = key ? readJsonStorage(localStorage, key, null) : null;
+    if (kept && kept.lang !== navLanguage()) kept = null;
+    var home = kept && kept.home;
+    addLeafLink(container, BUSINESS_UI_ROOT + (home ? "#" + home.hash : ""),
+      home ? home.label : shellString("app.nav.home", "Home"), null);
+    (kept ? kept.groups : []).forEach(function (group) {
+      renderNativeGroup(container, group.label, (group.items || []).map(function (item) {
+        return { label: item.label, href: item.href || BUSINESS_UI_ROOT + "#" + item.hash };
+      }), false);
+    });
+  }
+
   // PROC-3: "Work" section -- only when the generated manifest says the model declares at least one
   // human task (BusinessUiEmitter manifestJson: collaboration.humanTasks). The count is best-effort:
   // a failing /api/tasks leaves the link without a badge, never an error. Idempotent: it only
@@ -1548,13 +1582,23 @@
     addSectionHeader(container, shellString("shell.work", "Work"));
     var link = addLeafLink(container, TASKS_PAGE, shellString("shell.myTasks", "My tasks"), currentPath());
     fetchJson("/api/tasks", state.token).then(function (body) {
-      var count = body && typeof body.count === "number" ? body.count : 0;
-      if (!count) return;
-      var badge = document.createElement("span");
-      badge.className = "npdev-shell-nav-badge";
-      badge.textContent = String(count);
-      link.appendChild(badge);
+      paintTaskBadge(link, body && typeof body.count === "number" ? body.count : 0);
     }).catch(function () { /* no badge */ });
+  }
+
+  function paintTaskBadge(link, count) {
+    if (!link) return;
+    var badge = link.querySelector(".npdev-shell-nav-badge");
+    if (!count) {
+      if (badge) link.removeChild(badge);
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "npdev-shell-nav-badge";
+      link.appendChild(badge);
+    }
+    badge.textContent = String(count);
   }
 
   // T6 half 2: past this many links a sidebar gets a filter box, and past SIDEBAR_FOLD_ITEMS native entries every group
@@ -1617,6 +1661,10 @@
         el.logo.removeAttribute("href");
         el.logo.removeAttribute("title");
       }
+      if (!state.hostMode && (state.token || state.actorId)) {
+        el.logo.setAttribute("href", BUSINESS_UI_ROOT);
+        el.logo.title = shellString("app.nav.home", "Home");
+      }
     }
     renderSystemSection(el.sidebar, state.manifest ? state.manifest.appName : "", state.menuRows);
     if (state.hostMode && typeof state.deriveNativeGroups === "function") {
@@ -1625,11 +1673,14 @@
       // fixed two-bucket shape -- an app with no appShell still gets exactly the same two groups
       // as before, just carried in this more general shape.
       var native = state.deriveNativeGroups() || {};
+      rememberNativeNav(native);
       var nativeGroups = native.groups || [];
       var nativeItems = nativeGroups.reduce(function (sum, group) { return sum + ((group.items || []).length); }, 0);
       nativeGroups.forEach(function (group, index) {
         renderNativeGroup(el.sidebar, group.label, group.items, nativeItems > SIDEBAR_FOLD_ITEMS && nativeGroups.length > 2 && index > 0);
       });
+    } else if (!state.hostMode) {
+      renderAppNav(el.sidebar);
     }
     renderWorkSection(el.sidebar, state.manifest);
     renderNpdevSection(el.sidebar, state.manifest);
@@ -2769,7 +2820,7 @@
   var readyPromise = new Promise(function (resolve) { resolveReady = resolve; });
 
   function currentUser() {
-    return { id: state.actorId, roles: (state.roles || []).slice(), token: state.token || findToken() };
+    return { id: state.actorId, roles: (state.roles || []).slice(), token: state.token || findToken(), tenantId: state.tenantId || "" };
   }
 
   // The documented helper for a hand-made companion page (web/*.html, wrapped by this shell): the
@@ -2841,6 +2892,8 @@
     state.actorId = me.actorId || "";
     state.tenantId = me.tenantId || "";
     state.manifest = manifest;
+    // A standalone page names the app in the logo too, not itself ("My tasks" as the app's name).
+    if (!state.hostMode && manifest && manifest.appName) { state.appName = manifest.appName; }
     if (window.NPDevI18n) { window.NPDevI18n.use(manifest); }
     applyStaticTranslations();
     state.menuRows = menuRows;
@@ -3572,6 +3625,10 @@
         if (!handle || !handle.key) return "";
         return "/api/files?" + new URLSearchParams({ storeId: handle.storeId || "", key: handle.key }).toString();
       }
+    },
+    // The My tasks page says how many tasks it just read, so the menu's count does not stay at the old number.
+    setTaskCount: function (count) {
+      paintTaskBadge(el.sidebar && el.sidebar.querySelector('a[href="' + TASKS_PAGE + '"]'), count);
     },
     mount: function (options) {
       state.hostMode = true;

@@ -160,9 +160,9 @@ function functionSource(name) {
 
 function appSide(extra) {
   const names = ["canRestoreField", "restoreFieldValue", "formFields", "conceptAllows", "isFieldVisible", "isFieldEnabled",
-    "isFieldReadonlyByCondition"];
+    "isFieldReadonlyByCondition", "writeRefused", "holdsOneOf"];
   const context = Object.assign({
-    state: { permissions: null },
+    state: { permissions: null, roles: [] },
     // visibleWhen / enabledWhen / readonlyWhen here are the words "true" and "false"; an absent one means "true" for the
     // first two, and the app never asks it for an absent readonlyWhen
     evaluateWhen: (expr) => (expr ? expr === "true" : true),
@@ -178,7 +178,7 @@ test("canRestoreField: only what the edit form would let this person change", ()
   const fields = [
     { name: "name", type: "string" },
     { name: "kept", type: "string", readOnly: true },
-    { name: "scoped", type: "string", accessWriteScoped: true },
+    { name: "scoped", type: "string", accessWriteScoped: true, accessWriteRoles: ["Manager"] },
     { name: "denied", type: "string", permissionOverlay: { visible: true, editable: false } },
     { name: "hidden", type: "string", showInDefaultWebUi: false },
     { name: "off", type: "string", enabledWhen: "false" },

@@ -18,6 +18,8 @@
  *   impl.render(ctx) -> HTMLElement            required; pure DOM build, no global state
  *   impl.pageSize                              optional number; app.js loads this many rows (cap 100,
  *                                              the CRUD controller's MAX_PAGE_SIZE) while the view is active
+ *   impl.ownWindow                             optional; true = the view fetches and pages its own rows, so the
+ *                                              list's pager is not drawn under it
  *   impl.label                                 optional button label for the view switcher
  *
  *   ctx = {
@@ -27,6 +29,7 @@
  *     helpers: {
  *       openDetails(record), openForm(mode, record),
  *       setField(record, fieldName, value) -> Promise<{ok, message}>   // POST {endpointBase}/batch setField, then reload
+ *       mayTakeTransition(move),  // false only when the move's guard asks for a role this person does not hold
  *       reload(), notify(message, isError),
  *       field(name) -> manifest field node | null,
  *       renderValue(targetEl, field, value)   // = app.js renderFieldValue (enum badges, references, images)

@@ -69,15 +69,13 @@ class SchemaLifecycleExecutorReverseMigrationTest {
             statement.execute("ALTER TABLE widgets ADD COLUMN notes VARCHAR(255)");
             statement.execute("CREATE TABLE audit_log (id BIGINT PRIMARY KEY, event VARCHAR(100))");
         }
-        // Anchored to build N's OWN recorded timestamp, not a fresh System.currentTimeMillis() call --
-        // deliberately not the sibling SchemaAheadDiagnosisTest's own +1 hour offset, which works there
-        // only because that test never writes another real-time-stamped row afterward. THIS test's own
-        // execute() call DOES (a real, later System.currentTimeMillis() write once the reverse migration
-        // applies), and real wall-clock time only moves forward -- so anchoring 1ms past N's own already-
-        // recorded value guarantees N+1 > N here, AND guarantees any later real write (which happens
-        // only after several more real DB round-trips: multiple CurrentSchemaReader introspections, a
-        // snapshot write, real DDL) exceeds it too, with no dependency on how much real time any of that
-        // actually takes.
+        // Anchored 1ms after build N's OWN recorded timestamp -- not the sibling
+        // SchemaAheadDiagnosisTest's +1 hour, because THIS test's execute() writes another real-time-
+        // stamped row afterward. The timestamp alone cannot order that row against this one:
+        // System.currentTimeMillis() moves in steps (up to ~16ms on Windows), so execute()'s row can
+        // carry the SAME millisecond as build N's. seedHistoryRow therefore writes the next seq, as a
+        // real newer build does; without it the timestamp fallback reads this N+1 row as still the
+        // later one and the final "no longer ahead" assertion fails.
         seedHistoryRow(dataSource, "sha256:N+1", latestAppliedTimestamp(dataSource, "sha256:N") + 1L);
 
         // The live database is now ahead of build N -- plan() must find exactly the two destructive
@@ -186,7 +184,8 @@ class SchemaLifecycleExecutorReverseMigrationTest {
             }
             try (var statement = connection.prepareStatement(
                     "INSERT INTO npdev_schema_history (id, applied_at_utc, from_fingerprint, to_fingerprint, "
-                            + "classification, items_json, ack_token_used, outcome) VALUES (?, ?, NULL, ?, NULL, NULL, NULL, 'APPLIED')")) {
+                            + "classification, items_json, ack_token_used, outcome, seq) VALUES (?, ?, NULL, ?, NULL, NULL, NULL, 'APPLIED', "
+                            + "(SELECT COALESCE(MAX(seq), 0) + 1 FROM npdev_schema_history))")) {
                 statement.setString(1, java.util.UUID.randomUUID().toString());
                 statement.setLong(2, appliedAtUtc);
                 statement.setString(3, toFingerprint);

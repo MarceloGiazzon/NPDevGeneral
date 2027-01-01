@@ -4,7 +4,7 @@
   "pack": "helpdesk",
   "version": "4.0.0",
   "namespace": "com.npdev.helpdesk",
-  "description": "NPDev helpdesk pack: agents, ticket categories, tickets and ticket comments. A person with the 'requester' role raises tickets and adds comments and sees only the tickets they raised themselves (never the queue, and never another requester's ticket); 'helpdeskAgent' works tickets (takes, waits on the requester, resolves, reopens, closes) and comments; 'helpdeskManager' also maintains agents and categories. A ticket is NEW, then OPEN, PENDING (waiting for the requester) and RESOLVED, and finally CLOSED; a ticket cannot be taken, paused, resolved or reopened without an assigned agent (it may still be closed without action straight from NEW). How many tickets are in each state and how many each agent holds are derived by queries. The three roles are logical: the importing app binds them with provides.roleBindings { \"requester\": ..., \"helpdeskAgent\": ..., \"helpdeskManager\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-helpdesk sample).",
+  "description": "NPDev helpdesk pack: agents, ticket categories, tickets and ticket comments. A person with the 'requester' role raises tickets and comments on their own tickets, and sees only the tickets they raised themselves (never the queue, and never another requester's ticket). A requester can change a ticket only while it is NEW and unassigned, cannot assign an agent, move its state or delete it, and cannot write an internal note, a comment in another person's name or a comment on another person's ticket; 'helpdeskAgent' works tickets (takes, waits on the requester, resolves, reopens, closes) and comments; 'helpdeskManager' also maintains agents and categories. A ticket is NEW, then OPEN, PENDING (waiting for the requester) and RESOLVED, and finally CLOSED; a ticket cannot be taken, paused, resolved or reopened without an assigned agent (it may still be closed without action straight from NEW). How many tickets are in each state and how many each agent holds are derived by queries. The three roles are logical: the importing app binds them with provides.roleBindings { \"requester\": ..., \"helpdeskAgent\": ..., \"helpdeskManager\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-helpdesk sample).",
   "category": "other",
   "author": "NPDev",
   "metadata": {
@@ -298,49 +298,57 @@
             "from": "NEW",
             "to": "OPEN",
             "event": "TicketTaken",
-            "actionLabel": "Take"
+            "actionLabel": "Take",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "NEW",
             "to": "CLOSED",
             "event": "TicketClosed",
-            "actionLabel": "Close without action"
+            "actionLabel": "Close without action",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "OPEN",
             "to": "PENDING",
             "event": "TicketPending",
-            "actionLabel": "Wait for requester"
+            "actionLabel": "Wait for requester",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "PENDING",
             "to": "OPEN",
             "event": "TicketReopened",
-            "actionLabel": "Requester replied"
+            "actionLabel": "Requester replied",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "OPEN",
             "to": "RESOLVED",
             "event": "TicketResolved",
-            "actionLabel": "Resolve"
+            "actionLabel": "Resolve",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "PENDING",
             "to": "RESOLVED",
             "event": "TicketResolved",
-            "actionLabel": "Resolve"
+            "actionLabel": "Resolve",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "RESOLVED",
             "to": "OPEN",
             "event": "TicketReopened",
-            "actionLabel": "Reopen"
+            "actionLabel": "Reopen",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           },
           {
             "from": "RESOLVED",
             "to": "CLOSED",
             "event": "TicketClosed",
-            "actionLabel": "Close"
+            "actionLabel": "Close",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
           }
         ]
       },
@@ -355,7 +363,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent')) || $user.roles.contains(role('requester')) && requesterId == $user.id",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent')) || $user.roles.contains(role('requester')) && requesterId == $user.id || $user.roles.contains(role('requester')) && requesterId == null"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent')) || $user.roles.contains(role('requester')) && requesterId == $user.id && status == 'NEW' && assignedAgentId == null",
+        "delete": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))"
       }
     },
     {
@@ -441,7 +450,7 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent')) || $user.roles.contains(role('requester'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('helpdeskManager')) || $user.roles.contains(role('helpdeskAgent')) || $user.roles.contains(role('requester')) && authorId == $user.id && internal == false && parentField('ticketId', 'requesterId') == $user.id"
       }
     }
   ],

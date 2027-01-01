@@ -8,6 +8,7 @@ import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.dsl.v1.compiled.CompiledPublicRead;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
@@ -254,8 +255,9 @@ public final class PublicReadService {
             throw new IllegalStateException("concept gateway not configured");
         }
         ExecutionContext context = context();
-        return conceptGateway.query(new ConceptQueryRequest(concept.getName(), context.tenantId(),
-                new ConceptQuery(filters, sorts, offset, limit)), context);
+        // The grant's own criteria, which may read a field the public is not shown.
+        return AuthoredWrites.run(() -> conceptGateway.query(new ConceptQueryRequest(
+                concept.getName(), context.tenantId(), new ConceptQuery(filters, sorts, offset, limit)), context));
     }
 
     @SuppressWarnings("unchecked")

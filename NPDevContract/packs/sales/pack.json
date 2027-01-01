@@ -2,9 +2,9 @@
   "$schema": "../../schemas/pack.schema.json",
   "dslVersion": "3.0.0",
   "pack": "sales",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "namespace": "com.npdev.sales",
-  "description": "NPDev sales pack: customers, a price list, sales orders with lines, and invoices. It keeps only what selling needs: who the customer is lives in the contacts pack (contacts::Organization) and what is sold lives in the products pack (products::Product); a Customer is the selling data about an organization (code, credit limit) and a price-list item is the selling price of a product, each a satellite pointing back to it. A person with the 'salesRep' role drafts orders and adds lines; 'salesManager' also confirms orders, maintains customers and the price list and may do anything an accountant can; 'accountant' issues invoices and records payment. An order is DRAFT, then CONFIRMED, then INVOICED (or CANCELLED); an invoice is ISSUED, then PAID (or VOID). Order totals and the amount owed per customer are derived by queries, never typed in. The three roles are logical: the importing app binds them with provides.roleBindings { \"salesRep\": ..., \"salesManager\": ..., \"accountant\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-sales sample). Numeric bounds are declared as invariants (enforced today) beside field min, because field.min/max are not yet enforced by the platform (REG-255).",
+  "description": "NPDev sales pack: customers, a price list, sales orders with lines, and invoices. It keeps only what selling needs: who the customer is lives in the contacts pack (contacts::Organization) and what is sold lives in the products pack (products::Product); a Customer is the selling data about an organization (code, credit limit) and a price-list item is the selling price of a product, each a satellite pointing back to it. A person with the 'salesRep' role drafts orders and adds lines; 'salesManager' also confirms orders, maintains customers and the price list and may do anything an accountant can; 'accountant' issues invoices and records payment. An order is DRAFT, then CONFIRMED, then INVOICED (or CANCELLED); an invoice is ISSUED, then PAID (or VOID). Only 'salesManager' (or ADMIN) confirms an order, marks it invoiced or cancels a confirmed one. A sales rep changes an order and its lines only while it is DRAFT, and a paid or void invoice cannot be deleted. Order totals and the amount owed per customer are derived by queries, never typed in. The three roles are logical: the importing app binds them with provides.roleBindings { \"salesRep\": ..., \"salesManager\": ..., \"accountant\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-sales sample). Numeric bounds are declared as invariants (enforced today) beside field min, because field.min/max are not yet enforced by the platform (REG-255).",
   "category": "other",
   "author": "NPDev",
   "packs": [
@@ -261,7 +261,8 @@
             "from": "DRAFT",
             "to": "CONFIRMED",
             "event": "SalesOrderConfirmed",
-            "actionLabel": "Confirm"
+            "actionLabel": "Confirm",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager'))"
           },
           {
             "from": "DRAFT",
@@ -273,13 +274,15 @@
             "from": "CONFIRMED",
             "to": "INVOICED",
             "event": "SalesOrderInvoiced",
-            "actionLabel": "Mark invoiced"
+            "actionLabel": "Mark invoiced",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager'))"
           },
           {
             "from": "CONFIRMED",
             "to": "CANCELLED",
             "event": "SalesOrderCancelled",
-            "actionLabel": "Cancel"
+            "actionLabel": "Cancel",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager'))"
           }
         ]
       },
@@ -294,7 +297,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep')) || $user.roles.contains(role('accountant'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep')) && (status == 'DRAFT' || status == 'CANCELLED')",
+        "delete": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) && (status == 'DRAFT' || status == 'CANCELLED') || $user.roles.contains(role('salesRep')) && status == 'DRAFT'"
       }
     },
     {
@@ -392,7 +396,7 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep')) || $user.roles.contains(role('accountant'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep')) && parentField('orderId', 'status') == 'DRAFT'"
       }
     },
     {
@@ -537,7 +541,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep')) || $user.roles.contains(role('accountant'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('accountant'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('accountant'))",
+        "delete": "$user.roles.contains('ADMIN') || ($user.roles.contains(role('salesManager')) || $user.roles.contains(role('accountant'))) && status == 'ISSUED'"
       }
     }
   ],

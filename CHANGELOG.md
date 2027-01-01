@@ -6,6 +6,19 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ### Fixed
 
+- Fixed: a save from a screen, a bulk action, a procedure or an import now moves the record's version, so a form opened before it is refused instead of overwriting it in silence.
+- Fixed: a REST update by a person who may not see a field no longer erases it, and its answer no longer shows them a hidden total or calculated value they named in the request.
+- Fixed: a file is downloaded only by someone who reads a record whose file field holds exactly that file. Before, a record of one's own whose file name spelled another file's key was enough.
+- Fixed: any signed-in person could move an app's release stage (S1 to S6) and write its evidence. Only an administrator advances it now.
+- Fixed: deleting a record whose lines the database removes with it (a sale and its lines) now updates the totals those lines fed, such as a product's stock. A delete that would break a rule on such a total is refused.
+- Fixed: the edit form, the board and "Set field" offer only the status changes the record's state and the person's roles allow. An app built before this needs to be built again.
+- Fixed: My tasks, Executions and hand-made pages keep the app's menu and a way home.
+- Fixed: the calendar view no longer shows the list's page controls, and the Executions page opens on the signed-in person's tenant.
+- Added: every query of a concept that needs no input appears as a ready list on that concept's screen, offered only to who may read the fields it filters or sorts on. An app built before this needs to be built again.
+- Fixed: a query over a concept with a row rule no longer loses rows when it is paged.
+- Fixed: a field with a write rule is locked on screen only for someone the rule refuses by role; before, it was locked for everyone, the create form included, so a required one could not be filled.
+- Fixed: the built-in packs approvals, helpdesk, purchasing, sales (4.0.0) and inventory (3.1.0) no longer let a person approve or confirm their own request or order, change it once decided, or delete a paid, invoiced or posted record.
+- Fixed: a record in a final state is changed or deleted only by an administrator (the save or flow that puts it there still finishes its own work on it, such as recording who cancelled); an owned child with no access rule follows its parent's; a total, group, filter or sort cannot use a field the person is not shown; a flow cannot create a record in a state the caller chose; a file field takes only a file; persistence errors no longer show table names or SQL. An app built before this needs to be built again.
 - Fixed: a row write rule is asked about the row as it will be stored. A screen's save or a flow's update can no longer pass it with an old or a sent derived value, a sent rollup value (on an update), or a text a domain type then changes. A screen's save that sends only some fields computes derived values from the whole row (before, they were computed from what was sent). An app built before this needs to be built again.
 - Fixed: a long chain of derived values (one reads the next) is computed to the end before a create's write rule is asked, and again after a child record changes a rollup. Before, a rule could pass on a value that was still empty, and a value declared before the one it reads kept its old content. An app built before this needs to be built again.
 - Fixed: `npdev host down` no longer says it stopped when the tunnel would not stop: it keeps the link and the process number, says how to close it and exits with an error. A process that is not the tunnel is never ended.

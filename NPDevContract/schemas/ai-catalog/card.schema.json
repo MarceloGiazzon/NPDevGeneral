@@ -24,7 +24,7 @@
       }
     },
     "requires": {"type": "array", "items": {"type": "string"}},
-    "use": {"type": "string", "maxLength": 600, "description": "the exact JSON line to put in a model's packs[] to consume the pack"},
+    "use": {"type": "string", "maxLength": 600, "description": "a piece of the model root to merge in: {\"packs\":[entry],\"provides\":{...}}"},
     "limit": {"type": "string", "maxLength": 200, "description": "the first handoff limit / reviewNotes line"},
     "budgetTokens": {"type": "integer", "maximum": 350}
   }

@@ -4,6 +4,7 @@ import com.npdev.dsl.v1.compiled.CompiledConcept;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledInvariant;
 import com.npdev.dsl.v1.compiled.CompiledModel;
+import com.npdev.dsl.v1.compiled.CompiledReferenceSemantics;
 import com.npdev.dsl.v1.compiled.CompiledRollup;
 import com.npdev.kernel.FlowStepDefinition;
 import com.npdev.kernel.concepts.ConceptAggregateQuery;
@@ -25,7 +26,11 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,6 +54,9 @@ import java.util.function.Supplier;
  *       serialize on it and the second count sees the first.</li>
  *   <li>The value is written with {@link ConceptStore#writeMaintainedFields} -- never a versioned
  *       save -- so a like does not turn the owner's open edit into an optimistic-lock conflict.</li>
+ *   <li>A hard delete lets the database take rows ({@code ON DELETE CASCADE}) or empty a reference
+ *       ({@code SET NULL}). They never come through here, so what they feed is read before the delete
+ *       and recomputed after it, in the same transaction.</li>
  *   <li>A save of the parent itself overwrites the rollup fields with freshly computed values, so a
  *       client cannot write them and a stale form cannot roll them back.</li>
  *   <li>The parent's own rules hold here too: a child write that would turn a rule that holds into one
@@ -129,15 +137,7 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
             SoftDeletion.delete(this, model.get(), tenantId, conceptName, id, null);
             return;
         }
-        List<Sourced> sourced = index().bySource(conceptName);
-        heldByParents(sourced, () -> {
-            Optional<ConceptRecord> previous = sourced.isEmpty()
-                    ? Optional.empty()
-                    : delegate.findById(tenantId, conceptName, id);
-            delegate.deleteById(tenantId, conceptName, id);
-            recomputeParentsOf(tenantId, sourced, previous);
-            return null;
-        });
+        deleteRow(tenantId, conceptName, id, () -> delegate.deleteById(tenantId, conceptName, id));
     }
 
     @Override
@@ -146,15 +146,32 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
             SoftDeletion.delete(this, model.get(), tenantId, conceptName, id, expectedRowVersion);
             return;
         }
-        List<Sourced> sourced = index().bySource(conceptName);
-        heldByParents(sourced, () -> {
+        deleteRow(tenantId, conceptName, id,
+                () -> delegate.deleteById(tenantId, conceptName, id, expectedRowVersion));
+    }
+
+    /** One row's delete, and the rollups it changes: its own parents' and those behind the rows it takes with it. */
+    private void deleteRow(String tenantId, String conceptName, String id, Runnable delete) {
+        Index current = index();
+        List<Sourced> sourced = current.bySource(conceptName);
+        boolean cascades = current.cascades(conceptName);
+        Supplier<Void> work = () -> {
+            Map<ParentRow, Set<CompiledRollup>> fed = cascades
+                    ? fedByRowsBehind(tenantId, conceptName, id)
+                    : new LinkedHashMap<>();
             Optional<ConceptRecord> previous = sourced.isEmpty()
                     ? Optional.empty()
                     : delegate.findById(tenantId, conceptName, id);
-            delegate.deleteById(tenantId, conceptName, id, expectedRowVersion);
-            recomputeParentsOf(tenantId, sourced, previous);
+            delete.run();
+            previous.ifPresent(row -> feeds(fed, sourced, row));
+            recomputeAll(tenantId, fed);
             return null;
-        });
+        };
+        if (cascades) {
+            runAtomically(work);
+        } else {
+            heldByParents(sourced, work);
+        }
     }
 
     @Override
@@ -179,12 +196,20 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
         Index current = index();
         List<Sourced> sourced = current.bySource(conceptName);
         List<CompiledRollup> own = current.byParent(conceptName);
-        return heldByParents(sourced, () -> {
+        boolean cascades = current.cascades(conceptName);
+        Supplier<T> work = () -> {
+            // The write may be the flow's own DELETE, so what it would take is read first.
+            Map<ParentRow, Set<CompiledRollup>> fed = cascades
+                    ? fedByRowsBehind(tenantId, conceptName, id)
+                    : new LinkedHashMap<>();
             Optional<ConceptRecord> previous = sourced.isEmpty()
                     ? Optional.empty()
                     : delegate.findById(tenantId, conceptName, id);
             T result = delegate.writeThrough(tenantId, conceptName, id, write);
-            if (!sourced.isEmpty()) {
+            if (!fed.isEmpty() && delegate.findById(tenantId, conceptName, id).isEmpty()) {
+                previous.ifPresent(row -> feeds(fed, sourced, row));
+                recomputeAll(tenantId, fed);
+            } else if (!sourced.isEmpty()) {
                 Optional<ConceptRecord> stored = delegate.findById(tenantId, conceptName, id);
                 for (Sourced entry : sourced) {
                     String before = previous.map(p -> parentId(p, entry.rollup().via())).orElse(null);
@@ -200,7 +225,8 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
                 recompute(tenantId, new Sourced(conceptName, rollup), id, false);
             }
             return result;
-        });
+        };
+        return cascades ? runAtomically(work) : heldByParents(sourced, work);
     }
 
     @Override
@@ -339,28 +365,89 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
 
     /** {@code childWrite}: a child caused this, so the parent's rules decide whether it may happen. */
     private void recompute(String tenantId, Sourced entry, String parentId, boolean childWrite) {
+        recompute(tenantId, entry.parentConcept(), parentId, List.of(entry.rollup()), childWrite);
+    }
+
+    /** One parent's rollups together, so its rules judge the final row and not a half recounted one. */
+    private void recompute(String tenantId, String parentConcept, String parentId,
+                           Collection<CompiledRollup> rollups, boolean childWrite) {
         if (parentId == null) {
             return;
         }
-        Optional<ConceptRecord> parent = delegate.findByIdForUpdate(tenantId, entry.parentConcept(), parentId);
+        Optional<ConceptRecord> parent = delegate.findByIdForUpdate(tenantId, parentConcept, parentId);
         if (parent.isEmpty()) {
             return;
         }
-        Object value = compute(tenantId, parentId, entry.rollup());
-        Object stored = valueOf(parent.get().data(), entry.rollup().field());
-        if (!numericallyEqual(stored, value)) {
-            Map<String, Object> values = new LinkedHashMap<>();
-            values.put(entry.rollup().field(), value);
-            // REG-331: a derivedExpression that reads the rollup is re-evaluated here, in the same
-            // narrow write, because the gateway only derives when the parent itself is saved.
-            Map<String, Object> data = new LinkedHashMap<>(parent.get().data());
-            data.put(entry.rollup().field(), value);
-            values.putAll(rederive(entry.parentConcept(), data, new LinkedHashSet<>(List.of(entry.rollup().field()))));
-            if (childWrite) {
-                requireParentRules(tenantId, entry.parentConcept(), parent.get(), values);
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (CompiledRollup rollup : rollups) {
+            Object value = compute(tenantId, parentId, rollup);
+            if (!numericallyEqual(valueOf(parent.get().data(), rollup.field()), value)) {
+                values.put(rollup.field(), value);
             }
-            delegate.writeMaintainedFields(tenantId, entry.parentConcept(), parent.get().id(), values);
         }
+        if (values.isEmpty()) {
+            return;
+        }
+        // REG-331: a derivedExpression that reads the rollup is re-evaluated here, in the same
+        // narrow write, because the gateway only derives when the parent itself is saved.
+        Map<String, Object> data = new LinkedHashMap<>(parent.get().data());
+        data.putAll(values);
+        values.putAll(rederive(parentConcept, data, new LinkedHashSet<>(values.keySet())));
+        if (childWrite) {
+            requireParentRules(tenantId, parentConcept, parent.get(), values);
+        }
+        delegate.writeMaintainedFields(tenantId, parentConcept, parent.get().id(), values);
+    }
+
+    private void recomputeAll(String tenantId, Map<ParentRow, Set<CompiledRollup>> fed) {
+        fed.forEach((parent, rollups) -> recompute(tenantId, parent.concept(), parent.id(), rollups, true));
+    }
+
+    private static void feeds(Map<ParentRow, Set<CompiledRollup>> fed, List<Sourced> sourced, ConceptRecord child) {
+        for (Sourced entry : sourced) {
+            String parentId = parentId(child, entry.rollup().via());
+            if (parentId != null) {
+                fed.computeIfAbsent(new ParentRow(entry.parentConcept(), parentId), ignored -> new LinkedHashSet<>())
+                        .add(entry.rollup());
+            }
+        }
+    }
+
+    /** The parents fed by the rows a hard delete of {@code id} takes or empties, read while they still point there. */
+    private Map<ParentRow, Set<CompiledRollup>> fedByRowsBehind(String tenantId, String conceptName, String id) {
+        Map<ParentRow, Set<CompiledRollup>> fed = new LinkedHashMap<>();
+        Index current = index();
+        Deque<ConceptRecord> gone = new ArrayDeque<>();
+        // Locked, so no row can be added under it between this read and the delete.
+        delegate.findByIdForUpdate(tenantId, conceptName, id).ifPresent(gone::add);
+        Set<String> seen = new HashSet<>();
+        while (!gone.isEmpty()) {
+            ConceptRecord parent = gone.poll();
+            for (Bond bond : current.bondsTo(parent.conceptName())) {
+                Object anchor = bond.via() == null ? parent.id() : valueOf(parent.data(), bond.via());
+                if (anchor == null) {
+                    continue;
+                }
+                for (ConceptRecord row : rowsWhere(tenantId, bond.child(), bond.field(), anchor)) {
+                    feeds(fed, current.bySource(bond.child()), row);
+                    if (bond.cascade() && seen.add(Index.key(bond.child()) + "|" + row.id())) {
+                        gone.add(row);
+                    }
+                }
+            }
+        }
+        return fed;
+    }
+
+    private List<ConceptRecord> rowsWhere(String tenantId, String conceptName, String field, Object value) {
+        List<ConceptRecord> rows = new ArrayList<>();
+        ConceptPage page;
+        do {
+            page = delegate.query(tenantId, conceptName, new ConceptQuery(
+                    List.of(ConceptQuery.Filter.eq(field, value)), List.of(), rows.size(), ConceptQuery.MAX_LIMIT));
+            rows.addAll(page.items());
+        } while (page.hasMore() && !page.items().isEmpty());
+        return rows;
     }
 
     /**
@@ -557,11 +644,18 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
     private record Sourced(String parentConcept, CompiledRollup rollup) {
     }
 
+    private record ParentRow(String concept, String id) {
+    }
+
+    /** {@code child.field} points at a row ({@code via}: by that field, else by id) and the database acts on its delete. */
+    private record Bond(String child, String field, boolean cascade, String via) {
+    }
+
     /** {@code ruled}: the parents that have expression rules, with the engine (null when none) that holds them. */
     private record Index(CompiledModel model, Map<String, List<Sourced>> sources,
                          Map<String, List<CompiledRollup>> parents, Map<String, CompiledConcept> ruled,
-                         CelInvariantEngine engine) {
-        static final Index EMPTY = new Index(null, Map.of(), Map.of(), Map.of(), null);
+                         CelInvariantEngine engine, Map<String, List<Bond>> bonds, Set<String> hardParents) {
+        static final Index EMPTY = new Index(null, Map.of(), Map.of(), Map.of(), null, Map.of(), Set.of());
 
         static Index of(CompiledModel model) {
             if (model == null) {
@@ -580,8 +674,88 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
                     }
                 }
             }
+            Map<String, List<Bond>> bonds = recountingBonds(model, sources);
+            Set<String> hardParents = new HashSet<>();
+            for (CompiledConcept concept : model.getConcepts()) {
+                // A softDelete row is only marked: no foreign key fires for it.
+                if (!concept.isSoftDelete() && bonds.containsKey(key(concept.getName()))) {
+                    hardParents.add(key(concept.getName()));
+                }
+            }
             return new Index(model, Map.copyOf(sources), Map.copyOf(parents), Map.copyOf(ruled),
-                    ruled.isEmpty() ? null : CelInvariantEngine.fromCompiledModel(model));
+                    ruled.isEmpty() ? null : CelInvariantEngine.fromCompiledModel(model), bonds,
+                    Set.copyOf(hardParents));
+        }
+
+        /**
+         * By target concept, the cascade and nullify references whose rows can leave a rollup to recount: the row feeds
+         * a parent through another field, or (cascade) rows behind it do. A plain parent-to-lines bond is not one.
+         */
+        private static Map<String, List<Bond>> recountingBonds(CompiledModel model, Map<String, List<Sourced>> sources) {
+            Map<String, List<Bond>> all = new LinkedHashMap<>();
+            for (CompiledConcept child : model.getConcepts()) {
+                for (CompiledField field : child.getFields()) {
+                    CompiledReferenceSemantics semantics = field.getReferenceSemantics();
+                    if (semantics == null || semantics.isMultiple() || semantics.getOnDelete() == null) {
+                        continue;
+                    }
+                    String onDelete = semantics.getOnDelete().trim().toLowerCase(Locale.ROOT);
+                    String target = semantics.getTarget() == null || semantics.getTarget().isBlank()
+                            ? field.getReferenceTarget()
+                            : semantics.getTarget();
+                    if (target == null || !(onDelete.equals("cascade") || onDelete.equals("nullify"))) {
+                        continue;
+                    }
+                    all.computeIfAbsent(key(target), ignored -> new ArrayList<>()).add(new Bond(child.getName(),
+                            field.getName(), onDelete.equals("cascade"), naturalKey(model, target, semantics.getVia())));
+                }
+            }
+            Set<Bond> useful = new HashSet<>();
+            boolean grew = true;
+            while (grew) {
+                grew = false;
+                for (List<Bond> list : all.values()) {
+                    for (Bond bond : list) {
+                        boolean feedsElsewhere = sources.getOrDefault(key(bond.child()), List.of()).stream()
+                                .anyMatch(entry -> !entry.rollup().via().equalsIgnoreCase(bond.field()));
+                        boolean leadsOn = bond.cascade()
+                                && all.getOrDefault(key(bond.child()), List.of()).stream().anyMatch(useful::contains);
+                        if ((feedsElsewhere || leadsOn) && useful.add(bond)) {
+                            grew = true;
+                        }
+                    }
+                }
+            }
+            Map<String, List<Bond>> out = new LinkedHashMap<>();
+            all.forEach((target, list) -> {
+                List<Bond> kept = list.stream().filter(useful::contains).toList();
+                if (!kept.isEmpty()) {
+                    out.put(target, kept);
+                }
+            });
+            return Map.copyOf(out);
+        }
+
+        /** The target's field a reference holds instead of the id, or null when it holds the id. */
+        private static String naturalKey(CompiledModel model, String target, String via) {
+            if (via == null || via.isBlank()) {
+                return null;
+            }
+            return model.getConcepts().stream()
+                    .filter(concept -> concept.getName().equalsIgnoreCase(target.trim()))
+                    .flatMap(concept -> concept.getFields().stream())
+                    .filter(field -> field.getName().equalsIgnoreCase(via.trim()) && !field.isId())
+                    .map(CompiledField::getName)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        boolean cascades(String conceptName) {
+            return hardParents.contains(key(conceptName));
+        }
+
+        List<Bond> bondsTo(String conceptName) {
+            return bonds.getOrDefault(key(conceptName), List.of());
         }
 
         CompiledConcept ruled(String conceptName) {

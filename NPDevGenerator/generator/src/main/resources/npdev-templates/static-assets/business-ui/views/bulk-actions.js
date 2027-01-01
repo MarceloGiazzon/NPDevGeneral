@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("bulkActions", function (host) {
     const {
-      buildCsv, button, closeModal, conceptAllows, createInput, csvFilenameFor,downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
+      buildCsv, button, closeModal, conceptAllows, createInput, csvFilenameFor,downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, onlyTargetStates, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields
     } = host;
 
     // ---------------------------------------------------------------------------------------------
@@ -225,7 +225,7 @@
         valueLabelText.className = "field-label-text";
         valueLabelText.textContent = NPDevI18n.t("panels.bulk.newValueLabel", "New value");
         valueLabel.appendChild(valueLabelText);
-        valueControl = createInput(field, "", null);
+        valueControl = createInput(onlyTargetStates(field), "", null);
         valueLabel.appendChild(valueControl);
         valueWrap.appendChild(valueLabel);
       }

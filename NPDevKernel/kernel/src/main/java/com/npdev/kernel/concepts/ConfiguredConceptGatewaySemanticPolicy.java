@@ -52,6 +52,11 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     private final SequenceAllocator sequenceAllocator;
     /** Filled only by {@link #fromCompiledModel}: the app's language and reworded platform texts. */
     private CompiledSettings settings;
+    /** Child concept -> the owned composition collections its records belong to a parent through. */
+    private Map<String, List<OwnerLink>> ownersByConcept = Map.of();
+
+    private record OwnerLink(String parent, String childField) {
+    }
 
     public ConfiguredConceptGatewaySemanticPolicy(List<ConceptDefinition> concepts) {
         this(concepts, List.of(), SequenceAllocator.inMemory());
@@ -127,7 +132,75 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 definitions, compiledModel.getSequences(), sequenceAllocator,
                 compiledModel.getConcepts(), compiledModel.getDomainTypes());
         policy.settings = compiledModel.getSettings();
+        Map<String, List<OwnerLink>> owners = new LinkedHashMap<>();
+        compiledModel.getAggregates().forEach(aggregate -> collectOwners(aggregate.root(), aggregate.collections(), owners));
+        policy.ownersByConcept = owners;
         return policy;
+    }
+
+    private static void collectOwners(
+            String parent, List<com.npdev.dsl.v1.compiled.CompiledAggregateCollection> collections,
+            Map<String, List<OwnerLink>> owners) {
+        for (com.npdev.dsl.v1.compiled.CompiledAggregateCollection collection : collections) {
+            if (!"referenced".equalsIgnoreCase(collection.ownership()) && hasText(collection.childField())) {
+                owners.computeIfAbsent(normalizeKey(collection.concept()), child -> new ArrayList<>())
+                        .add(new OwnerLink(parent, collection.childField()));
+            }
+            collectOwners(collection.concept(), collection.collections(), owners);
+        }
+    }
+
+    private static String ruleOf(ConceptDefinition concept, boolean read) {
+        if (concept == null || concept.access() == null) {
+            return null;
+        }
+        return read ? concept.access().read() : concept.access().write();
+    }
+
+    /** Whether some rule guards this concept's records: its own, or one of a parent that owns them. */
+    private boolean isGuarded(String conceptName, boolean read, Set<String> seen) {
+        String key = normalizeKey(conceptName);
+        if (!seen.add(key)) {
+            return false;
+        }
+        return hasText(ruleOf(conceptsByName.get(key), read)) || ownersByConcept.getOrDefault(key, List.of()).stream()
+                .anyMatch(link -> isGuarded(link.parent(), read, seen));
+    }
+
+    /**
+     * A composition child with no rule of its own follows its parent: every parent record it is in must admit the
+     * caller. A record that is in no parent is not guarded by one.
+     */
+    private boolean parentsAdmit(
+            String conceptName, Map<String, Object> row, ConceptGatewayRequestContext request,
+            ParentRecordLookup lookup, boolean read, int depth) {
+        for (OwnerLink link : ownersByConcept.getOrDefault(normalizeKey(conceptName), List.of())) {
+            Object parentId = row.entrySet().stream()
+                    .filter(entry -> entry.getKey().equalsIgnoreCase(link.childField()) && entry.getValue() != null)
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(null);
+            ConceptDefinition parent = conceptsByName.get(normalizeKey(link.parent()));
+            if (parent == null || parentId == null || String.valueOf(parentId).isBlank()
+                    || !isGuarded(link.parent(), read, new java.util.HashSet<>())) {
+                continue;
+            }
+            if (depth > 64) {
+                return false; // records that own each other
+            }
+            Map<String, Object> parentRow = lookup.find(request.tenantId(), parent.name(), String.valueOf(parentId))
+                    .map(ConceptRecord::data)
+                    .orElse(Map.of());
+            String rule = ruleOf(parent, read);
+            boolean admits = hasText(rule)
+                    ? UserScopedExpressions.evaluate(rule, parentRow, request.executionContext(),
+                            parentFieldsOf(parent, request.tenantId(), lookup))
+                    : parentsAdmit(parent.name(), parentRow, request, lookup, read, depth + 1);
+            if (!admits) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ConceptDefinition toConceptDefinition(CompiledConcept concept) {
@@ -235,6 +308,10 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         if (initial == null && !states.isEmpty()) {
             initial = states.get(0);
         }
+        Set<String> terminal = lifecycle.getStates().stream()
+                .filter(state -> state.isTerminal() && hasText(state.getValue()))
+                .map(CompiledStateMachineState::getValue)
+                .collect(java.util.stream.Collectors.toSet());
         List<StateTransition> transitions = new ArrayList<>();
         Map<StateTransition, String> guards = new LinkedHashMap<>();
         Map<StateTransition, List<String>> requiredPayload = new LinkedHashMap<>();
@@ -254,7 +331,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             }
         }
         return LifecycleDefinition.of(
-                lifecycle.getStatusField(), initial, states, transitions, guards, requiredPayload);
+                lifecycle.getStatusField(), initial, states, transitions, guards, requiredPayload).closedAt(terminal);
     }
 
     private static LinkedHashSet<String> hiddenFieldsOf(Map<String, FieldDefinition> fields) {
@@ -965,7 +1042,9 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 visible.remove(field.name());
             }
         }
-        return new ConceptRecord(record.conceptName(), record.id(), record.tenantId(), visible);
+        // The row version stays: without it, a write by someone who is not shown every field was never compared with
+        // what is stored, and took back a change made meanwhile.
+        return new ConceptRecord(record.conceptName(), record.id(), record.tenantId(), visible, record.rowVersion());
     }
 
     /** R5.5: does ANY field on this concept declare a {@code field.access.read} rule? Guards the
@@ -997,8 +1076,11 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         if (ExecutionContext.isSeeding(request.executionContext())) {
             return true;
         }
-        if (concept == null || concept.access() == null || !hasText(concept.access().read())) {
+        if (concept == null) {
             return true;
+        }
+        if (concept.access() == null || !hasText(concept.access().read())) {
+            return parentsAdmit(concept.name(), record.data(), request, parents, true, 0);
         }
         String rule = concept.access().read();
         if (!UserScopedExpressions.namesParentField(rule)) {
@@ -1010,18 +1092,20 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     @Override
     public boolean hasRowReadScope(String conceptName) {
-        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
-        return concept != null && concept.access() != null && hasText(concept.access().read());
+        return conceptsByName.containsKey(normalizeKey(conceptName))
+                && isGuarded(conceptName, true, new java.util.HashSet<>());
     }
 
     @Override
     public Map<String, String> rowRuleReferences(String conceptName) {
         ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
-        if (concept == null || concept.access() == null) {
+        if (concept == null) {
             return Map.of();
         }
         Map<String, String> references = new LinkedHashMap<>();
-        for (String rule : java.util.Arrays.asList(
+        ownersByConcept.getOrDefault(normalizeKey(conceptName), List.of())
+                .forEach(link -> references.put(link.childField(), link.parent()));
+        for (String rule : concept.access() == null ? List.<String>of() : java.util.Arrays.asList(
                 concept.access().read(), concept.access().write(), concept.access().delete())) {
             for (String referenceField : UserScopedExpressions.parentReferences(rule)) {
                 resolveReferenceTarget(concept.name(), referenceField)
@@ -1029,6 +1113,27 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             }
         }
         return references;
+    }
+
+    @Override
+    public Map<String, List<String>> fileFields() {
+        Map<String, List<String>> fields = new LinkedHashMap<>();
+        compiledConceptsByName.values().forEach(concept -> {
+            List<String> names = concept.getFields().stream()
+                    .filter(field -> "file".equalsIgnoreCase(field.getDslType()))
+                    .map(CompiledField::getName)
+                    .toList();
+            if (!names.isEmpty()) {
+                fields.put(concept.getName(), names);
+            }
+        });
+        return fields;
+    }
+
+    @Override
+    public String fileRefusal(String conceptName, String field, String locale) {
+        return RuleRefusalText.fileRefused(
+                settings, compiledConceptsByName.get(normalizeKey(conceptName)), field, locale);
     }
 
     @Override
@@ -1040,6 +1145,34 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         return concept.hiddenFields().stream()
                 .map(name -> name.toLowerCase(java.util.Locale.ROOT))
                 .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Override
+    public java.util.Set<String> fieldsNotShownOnEveryRecord(String conceptName, ExecutionContext context) {
+        ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
+        if (concept == null) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> roles = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        roles.addAll(context.roles());
+        java.util.Set<String> notShown = new java.util.LinkedHashSet<>(neverReadableFields(conceptName));
+        for (FieldDefinition field : concept.fields().values()) {
+            String rule = field.access() == null ? null : field.access().read();
+            // Only role checks and literals admit a caller whatever the record holds; anything else reads the record.
+            if (hasText(rule) && !com.npdev.dsl.v1.query.AccessReadPredicate
+                    .translate(rule, "", context.actorId(), context.tenantId(), roles::contains)
+                    .map(shown -> shown.kind() == com.npdev.dsl.v1.query.AccessReadPredicate.Kind.ALL)
+                    .orElse(false)) {
+                notShown.add(field.name().toLowerCase(Locale.ROOT));
+            }
+        }
+        return notShown;
+    }
+
+    @Override
+    public String hiddenFieldRefusal(String conceptName, String field, String locale) {
+        return RuleRefusalText.fieldNotShown(
+                settings, compiledConceptsByName.get(normalizeKey(conceptName)), field, locale);
     }
 
     @Override
@@ -1057,9 +1190,16 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     @Override
     public Optional<String> rowReadRule(String conceptName) {
         ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
-        return concept == null || concept.access() == null || !hasText(concept.access().read())
-                ? Optional.empty()
-                : Optional.of(concept.access().read());
+        if (concept == null || !hasRowReadScope(conceptName)) {
+            return Optional.empty();
+        }
+        if (concept.access() != null && hasText(concept.access().read())) {
+            return Optional.of(concept.access().read());
+        }
+        // An inherited rule reads the parent record, and says so in those terms: nothing pushes it into SQL, so a
+        // total judges record by record and a live notice asks who may read.
+        String childField = ownersByConcept.get(normalizeKey(conceptName)).get(0).childField();
+        return Optional.of("parentField('" + childField + "', 'id') != null");
     }
 
     @Override
@@ -1082,12 +1222,29 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
 
     @Override
     public boolean isRowWritable(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
+        return writeRuleAdmits(request, lookup) && closedState(request, false) == null;
+    }
+
+    /** What {@code access.write} alone says of {@code request}. */
+    private boolean writeRuleAdmits(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
         ConceptDefinition concept = concept(request);
         if (ExecutionContext.isSeeding(request.executionContext())) {
             return true;
         }
-        if (concept == null || concept.access() == null || !hasText(concept.access().write())) {
+        if (concept == null) {
             return true;
+        }
+        if (concept.access() == null || !hasText(concept.access().write())) {
+            // No rule of its own: the parent it is in, and the parent it is being put in, must both admit the caller.
+            Map<String, Object> incoming = normalized(request);
+            if (request.previousRecord().isEmpty()) {
+                return parentsAdmit(concept.name(), incoming, request, lookup, false, 0);
+            }
+            Map<String, Object> before = request.previousRecord().get().data();
+            Map<String, Object> after = new LinkedHashMap<>(before);
+            after.putAll(incoming);
+            return parentsAdmit(concept.name(), before, request, lookup, false, 0)
+                    && (after.equals(before) || parentsAdmit(concept.name(), after, request, lookup, false, 0));
         }
         // Create: the incoming data. Update/delete: the stored row AND the row as it will be written
         // (stored row overlaid with the incoming data) -- see the interface javadoc for why: a
@@ -1119,9 +1276,14 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
      */
     @Override
     public boolean isRowDeletable(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
+        return deleteRuleAdmits(request, lookup) && closedState(request, true) == null;
+    }
+
+    /** What the delete rule alone says: {@code access.delete}, else {@code access.write}. */
+    private boolean deleteRuleAdmits(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
         ConceptDefinition concept = concept(request);
         if (concept == null || concept.access() == null || !hasText(concept.access().delete())) {
-            return isRowWritable(request, lookup);
+            return writeRuleAdmits(request, lookup);
         }
         if (ExecutionContext.isSeeding(request.executionContext())) {
             return true;
@@ -1129,6 +1291,54 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         Map<String, Object> subject = request.previousRecord().map(ConceptRecord::data).orElse(request.data());
         return UserScopedExpressions.evaluate(
                 concept.access().delete(), subject, request.executionContext(), parentFieldsOf(concept, request.tenantId(), lookup));
+    }
+
+    @Override
+    public Optional<String> closedRecordRefusal(ConceptGatewayRequestContext request, ParentRecordLookup lookup) {
+        boolean delete = request.operation() == ConceptGatewayOperation.DELETE;
+        String state = closedState(request, delete);
+        if (state == null || !(delete ? deleteRuleAdmits(request, lookup) : writeRuleAdmits(request, lookup))) {
+            return Optional.empty(); // whom the access rule refuses is told only that
+        }
+        return Optional.of(RuleRefusalText.recordClosed(
+                settings, compiledConceptsByName.get(normalizeKey(request.conceptName())),
+                concept(request).lifecycle().statusField(), state, request.executionContext().locale()));
+    }
+
+    /**
+     * A record in a {@code terminal} state is closed: only an administrator and the platform change or delete it. The
+     * state that closes it against {@code request}, or null. A write that changes nothing is let through; one that
+     * carries no values asks whether the record may be changed at all.
+     */
+    private String closedState(ConceptGatewayRequestContext request, boolean delete) {
+        ConceptDefinition concept = concept(request);
+        if (concept == null || concept.lifecycle() == null || concept.lifecycle().terminalStates().isEmpty()
+                || request.previousRecord().isEmpty() || mayChangeClosed(request.executionContext())) {
+            return null;
+        }
+        Map<String, Object> stored = request.previousRecord().get().data();
+        // Inside one operation, the state the record had when this operation first wrote it (see ClosingWrites).
+        Object status = ClosingWrites.stateToJudge(concept.name(), request.tenantId(), request.id(),
+                stored.get(concept.lifecycle().statusField()));
+        if (status == null || concept.lifecycle().terminalStates().stream()
+                .noneMatch(state -> state.equalsIgnoreCase(String.valueOf(status)))) {
+            return null;
+        }
+        if (!delete && !request.data().isEmpty()) {
+            Set<String> kept = platformKeptFields(concept.name());
+            boolean changes = normalized(request).entrySet().stream().anyMatch(entry -> !kept.contains(entry.getKey())
+                    && !Objects.equals(
+                            normalizeComparable(entry.getValue()), normalizeComparable(stored.get(entry.getKey()))));
+            if (!changes) {
+                return null;
+            }
+        }
+        return String.valueOf(status);
+    }
+
+    private static boolean mayChangeClosed(ExecutionContext context) {
+        return context != null && (ExecutionContext.isSystem(context) || context.roles().stream()
+                .anyMatch(role -> "ADMIN".equalsIgnoreCase(role) || "SUPERUSER".equalsIgnoreCase(role)));
     }
 
     /**
@@ -1232,6 +1442,13 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     public List<String> invariantRefs(String conceptName) {
         CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
         return concept == null ? List.of() : ConceptRowRules.invariantRefs(concept);
+    }
+
+    @Override
+    public boolean keepsRecordVersion(String conceptName) {
+        CompiledConcept concept = compiledConceptsByName.get(normalizeKey(conceptName));
+        return concept != null && concept.getFields().stream()
+                .noneMatch(field -> "version".equalsIgnoreCase(field.getName()));
     }
 
     @Override
@@ -1806,9 +2023,11 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             Set<String> states,
             Set<StateTransition> transitions,
             Map<StateTransition, String> guards,
-            Map<StateTransition, List<String>> requiredPayload
+            Map<StateTransition, List<String>> requiredPayload,
+            Set<String> terminalStates
     ) {
         public LifecycleDefinition {
+            terminalStates = terminalStates == null ? Set.of() : Set.copyOf(terminalStates);
             states = states == null ? Set.of() : Set.copyOf(states);
             transitions = transitions == null ? Set.of() : Set.copyOf(transitions);
             guards = guards == null ? Map.of() : Map.copyOf(guards);
@@ -1838,8 +2057,15 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                     states == null ? Set.of() : new LinkedHashSet<>(states),
                     transitions == null ? Set.of() : new LinkedHashSet<>(transitions),
                     guards,
-                    requiredPayload
+                    requiredPayload,
+                    Set.of()
             );
+        }
+
+        /** This lifecycle with the states that close a record. */
+        public LifecycleDefinition closedAt(Set<String> terminal) {
+            return new LifecycleDefinition(
+                    statusField, initialState, states, transitions, guards, requiredPayload, terminal);
         }
     }
 

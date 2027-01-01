@@ -39,6 +39,14 @@ class RequiredObjectSuggestedFixTest {
     }
 
     @Test
+    void aQueryThatComparesTwoFieldsIsToldToRewriteItNotToDeclareSomething() {
+        String fix = fix("Query Low: where cannot be compiled -- cannot compile query predicate \"a <= b\" -- a comparison "
+                + "must have a field on one side and a literal, $params.name or $user.* on the other.");
+        assertTrue(fix.startsWith("A query cannot compare one field with another."), fix);
+        assertTrue(fix.contains("derivedExpression"), fix);
+    }
+
+    @Test
     void subjectFirstGrammarStillQuotesTheSubject() {
         String fix = fix("Webhook inbound: secret is required");
         assertTrue(fix.startsWith("Add 'secret' here"), fix);

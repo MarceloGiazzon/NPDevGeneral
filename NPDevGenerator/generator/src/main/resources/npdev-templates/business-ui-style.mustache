@@ -799,6 +799,26 @@ body:has(.modal-backdrop) .toast-host {
   flex-wrap: wrap;
 }
 
+/* Ready lists (buildReadyListChoices): the concept's own queries as choices before the search box; many of them wrap. */
+.ready-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.ready-lists button:not(.primary) {
+  background: var(--np-surface);
+  border: 1px solid var(--np-border);
+  color: var(--np-text);
+}
+
+.ready-list-note {
+  margin: 8px 16px;
+  color: var(--np-text-muted);
+  font-size: 13px;
+}
+
 @media (min-width: 1101px) {
   .filters input[type="search"] {
     flex: 1 1 360px;

@@ -203,7 +203,7 @@ final class CapabilityCallStep {
             List<Object> dispatched = resolvedArgs;
             if (conceptWrite != null && !runner.answersFromCache(step, idempotencyKey, tenantId)) {
                 FlowWriteRules.Verdict verdict = FlowWriteRules.judge(runner, flow, step, dispatched, state,
-                        effectiveContext, traceStepIndex,
+                        input, effectiveContext, traceStepIndex,
                         Objects.toString(state.get("correlationId"), defaultCorrelationId));
                 if (!verdict.violations().isEmpty()) {
                     return new Attempt(verdict.violations(), null);

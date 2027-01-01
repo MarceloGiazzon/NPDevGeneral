@@ -179,6 +179,11 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public boolean keepsRecordVersion(String conceptName) {
+        return current().keepsRecordVersion(conceptName);
+    }
+
+    @Override
     public java.util.Set<String> platformKeptFields(String conceptName) {
         return current().platformKeptFields(conceptName);
     }
@@ -200,8 +205,35 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
+    public java.util.Map<String, java.util.List<String>> fileFields() {
+        return current().fileFields();
+    }
+
+    @Override
+    public String fileRefusal(String conceptName, String field, String locale) {
+        return current().fileRefusal(conceptName, field, locale);
+    }
+
+    @Override
     public java.util.Set<String> neverReadableFields(String conceptName) {
         return current().neverReadableFields(conceptName);
+    }
+
+    @Override
+    public java.util.Optional<String> closedRecordRefusal(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().closedRecordRefusal(request, parents);
+    }
+
+    @Override
+    public java.util.Set<String> fieldsNotShownOnEveryRecord(
+            String conceptName, com.npdev.kernel.ExecutionContext context) {
+        return current().fieldsNotShownOnEveryRecord(conceptName, context);
+    }
+
+    @Override
+    public String hiddenFieldRefusal(String conceptName, String field, String locale) {
+        return current().hiddenFieldRefusal(conceptName, field, locale);
     }
 
     @Override

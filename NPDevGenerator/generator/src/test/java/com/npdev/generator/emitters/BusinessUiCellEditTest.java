@@ -80,11 +80,13 @@ class BusinessUiCellEditTest {
                 const fs = require('fs'), vm = require('vm');
                 const bodies = [], refused = [];
                 const fields = [ { name: 'name', type: 'string', required: true }, { name: 'price', type: 'decimal' },
-                  { name: 'note', type: 'string' }, { name: 'due', type: 'date' }, { name: 'owner', type: 'uuid' } ];
+                  { name: 'note', type: 'string' }, { name: 'due', type: 'date' }, { name: 'owner', type: 'uuid' },
+                  { name: 'boss', type: 'string' } ];
                 const offered = [];
                 let stale = false;
                 const ctx = {
                   currentFormValues: () => ({}), formFields: () => fields, isFieldVisible: () => true,
+                  writeRefused: (f) => f.name === 'boss',
                   isFieldRequiredNow: (f) => Boolean(f.required), clearFormRefusal: () => {},
                   applyFieldErrors: (form, errors) => refused.push(...errors.map((e) => e.field)),
                   clearFieldErrorsIn: () => {}, notify: () => {}, platformString: (id, english) => english,
@@ -103,8 +105,9 @@ class BusinessUiCellEditTest {
                   { dataset: {}, querySelector: () => null, elements, _npdevEdited: edited }, () => {});
                 (async () => {
                   // note emptied; owner shows nothing because its options never loaded
-                  await save({ name: box('Tea'), price: box('6.75'), note: box(''), due: box('2026-12-01'), owner: box('') },
-                    { note: true });
+                  // boss is a field this person may not write: never sent, whatever its box holds
+                  await save({ name: box('Tea'), price: box('6.75'), note: box(''), due: box('2026-12-01'), owner: box(''),
+                    boss: box('typed') }, { note: true });
                   record.version = 4;
                   await save({ name: box('Tea'), price: box(''), note: box('old'), due: box(''), owner: box('u1') },
                     { price: true, due: true });

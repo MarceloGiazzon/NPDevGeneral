@@ -274,16 +274,20 @@ def stage_build(paths: dict, log_dir: Path, timeout: float = 1500) -> StageResul
 
 
 class RunningApp:
-    def __init__(self, proc: subprocess.Popen, port: int, api_key: str, log_path: Path, role_keys: dict | None = None):
+    def __init__(self, proc: subprocess.Popen, port: int, api_key: str, log_path: Path, role_keys: dict | None = None,
+                 user_keys: dict | None = None):
         self.proc, self.port, self.api_key, self.log_path = proc, port, api_key, log_path
         self.role_keys = role_keys or {}   # authored role name -> api key mapped to that role
+        self.user_keys = user_keys or {}   # named person -> api key, when the caller asked for people
         self.base_url = f"http://127.0.0.1:{port}"
 
     def stop(self) -> None:
         kill_tree(self.proc)
 
 
-def stage_boot(paths: dict, port: int, log_dir: Path, timeout: float = 300, roles: list[str] | None = None) -> tuple[StageResult, RunningApp | None]:
+def stage_boot(paths: dict, port: int, log_dir: Path, timeout: float = 300, roles: list[str] | None = None,
+               identities: dict[str, str] | None = None) -> tuple[StageResult, RunningApp | None]:
+    """`identities` = {sign-in name: role}: one key per person, for checks that need two people with one role."""
     started = time.monotonic()
     log = log_dir / "boot.log"
     app = paths["app"]
@@ -293,8 +297,10 @@ def stage_boot(paths: dict, port: int, log_dir: Path, timeout: float = 300, role
         return StageResult("boot", False, 0.0, "no jar or no java found", str(log)), None
     key = secrets.token_hex(24)
     role_keys = {r: secrets.token_hex(24) for r in (roles or [])}
+    user_keys = {u: secrets.token_hex(24) for u in (identities or {})}
     mapping = ";".join([f"{key}=dev:developer:admin"]
-                       + [f"{k}=dev:bench_{r.lower()}:{r}" for r, k in role_keys.items()])
+                       + [f"{k}=dev:bench_{r.lower()}:{r}" for r, k in role_keys.items()]
+                       + [f"{user_keys[u]}=dev:{u}:{r}" for u, r in (identities or {}).items()])
     (app / "secrets").mkdir(parents=True, exist_ok=True)
     (app / "secrets" / "api-key.env").write_text(f"NPDEV_AUTH_API_KEYS={mapping}", encoding="utf-8")
     env = dict(os.environ)
@@ -309,7 +315,7 @@ def stage_boot(paths: dict, port: int, log_dir: Path, timeout: float = 300, role
         proc = subprocess.Popen([java, "-jar", str(jar), f"--server.port={port}", "--spring.profiles.active=dev"],
                                 cwd=str(app), stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 env=env, **kwargs)
-    running = RunningApp(proc, port, key, log, role_keys)
+    running = RunningApp(proc, port, key, log, role_keys, user_keys)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:

@@ -287,27 +287,17 @@
     return evaluateWhen(field.enabledWhen, values);
   }
 
+  // Is this person certainly refused a write of this field? `accessWriteRoles` (BusinessUiEmitter) names the roles the
+  // field's access.write rule cannot be true without; `permissionOverlay` is the live bundle's per-person answer.
+  // Anything else the rule says is about the record, which only the server judges (FIELD_SCOPE_DENIED on save), so the
+  // field stays open. Only this screen's inputs depend on it: never a security boundary.
+  function writeRefused(field) {
+    if (field.permissionOverlay && field.permissionOverlay.editable === false) { return true; }
+    return Boolean(field.accessWriteRoles && !holdsOneOf(field.accessWriteRoles));
+  }
+
   function isFieldReadonlyByCondition(field, values) {
-    // R5.5/GAP-2: `field.accessWriteScoped` is true when the model declares a field.access.write
-    // rule for this field at all (see BusinessUiEmitter.manifestFields) -- the SERVER is the one
-    // real enforcer of that rule (a denied write fails the whole save with FIELD_SCOPE_DENIED,
-    // never a silent per-field drop; see DefaultConceptGateway.enforceFieldWriteAccess). This
-    // client-side evaluator only ever looks up OTHER FIELD VALUES on the same record (see
-    // evaluateWhen/currentFormValues above) -- it has no access to the caller's role, tenant or a
-    // row-owner comparison, so it cannot evaluate the declared rule itself. Rather than guess,
-    // ANY field carrying the flag renders read-only here unconditionally: a real UX cost for a
-    // caller the server WOULD actually allow to write, but coherent -- no editable input that the
-    // very next save silently bounces -- and never itself a security boundary (isFieldEnabled/
-    // isFieldReadonlyByCondition affect only this generic UI's own <input disabled/readOnly>
-    // attributes; the server enforces regardless of what this function returns).
-    if (field.accessWriteScoped) {
-      return true;
-    }
-    // Path A P6.2: field.permissionOverlay.editable === false is the live bundle's actual
-    // per-actor answer (strictly narrower information than the declared-presence flag above,
-    // which cannot evaluate role/tenant/row) -- when present, it replaces the guesswork above with
-    // the real answer instead of layering a second unconditional readonly on top of it.
-    if (field.permissionOverlay && field.permissionOverlay.editable === false) {
+    if (writeRefused(field)) {
       return true;
     }
     return field.readonlyWhen ? evaluateWhen(field.readonlyWhen, values) : false;
@@ -842,6 +832,11 @@
         hiddenColumns: storedHiddenColumns(concept) || defaultHiddenColumns(concept),
         savedViews: { mine: [], shared: [], loaded: false, loading: false },
         activeViewToken: "",
+        // Ready lists (manifest readyLists): the query shown instead of the grid's own list ("" = All), what the
+        // server answered for a list that asks a permission, and whether the query's limit cut the rows.
+        readyList: "",
+        readyAllowed: {},
+        readyCapped: null,
         // R7.8: bulk selection is page-scoped client state -- an array of string ids, reset by
         // loadPanel on every fetch (see below) so a selection can never silently outlive the rows
         // it was made against (a changed page/filter/sort always starts from zero selected).
@@ -894,6 +889,8 @@
   }
 
   function activeViewName(concept) {
+    // A ready list is always shown as the list: the other views filter the grid's own rows. The choice is kept.
+    if (activeReadyList(concept)) { return "table"; }
     const views = availableViews(concept);
     let stored = "";
     try { stored = localStorage.getItem(VIEW_STORAGE_PREFIX + concept.conceptName) || ""; } catch (ignored) { stored = ""; }
@@ -901,6 +898,7 @@
   }
 
   function setActiveView(concept, name) {
+    if (activeReadyList(concept)) { return; }
     try { localStorage.setItem(VIEW_STORAGE_PREFIX + concept.conceptName, name); } catch (ignored) { /* private mode */ }
     const panel = panelState(concept);
     const view = name === "table" ? null : window.NPDevViews.get(name);
@@ -938,6 +936,9 @@
       b.dataset.view = name;
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", name === active ? "true" : "false");
+      if (name !== "table" && activeReadyList(concept)) {
+        turnOff(b);
+      }
       wrap.appendChild(b);
     });
     return wrap;
@@ -957,6 +958,7 @@
         openForm: function (mode, record) { openForm(concept, mode, record); },
         // false where a change to this row would be refused: no update permission, or the server's row rule
         mayUpdate: function (record) { return conceptAllows(concept, "update") && rowMayBeUpdated(concept, record); },
+        mayTakeTransition: mayTakeTransition,
         setField: async function (record, fieldName, value) {
           const response = await postConceptBatch(concept, "setField", [record[concept.idField]], { field: fieldName, value: value });
           const row = Array.isArray(response.results) ? response.results[0] : null;
@@ -1224,10 +1226,123 @@
 
   function listUrl(concept) {
     const panel = panelState(concept);
+    const ready = activeReadyList(concept);
+    if (ready) {
+      return readyListUrl(ready, panel.page, panel.size);
+    }
     const params = baseQueryParams(concept, panel);
     params.set("page", String(panel.page));
     params.set("size", String(panel.size));
     return concept.endpointBase + "?" + params.toString();
+  }
+
+  // Ready lists: the concept's plain queries, offered beside the search box. The server decides what each one returns
+  // (permissions, row rules, hidden fields); this screen only leaves out a list whose fields this person's roles do
+  // not read (rolesNeeded) or whose permission the server answered no to (guarded).
+  function offeredReadyLists(concept) {
+    const all = Array.isArray(concept.readyLists) ? concept.readyLists : [];
+    if (!all.length) { return all; }
+    const allowed = panelState(concept).readyAllowed;
+    return all.filter(function (list) {
+      const byRole = (list.rolesNeeded || []).every(holdsOneOf);
+      return byRole && (!list.guarded || allowed[list.query] === true);
+    });
+  }
+
+  function activeReadyList(concept) {
+    const name = concept && concept.readyLists ? panelState(concept).readyList : "";
+    return name ? offeredReadyLists(concept).find(function (list) { return list.query === name; }) || null : null;
+  }
+
+  // GET /api/queries/<name> pages with offset/limit and takes no filter or sort. The query's own limit is the most
+  // rows it returns, whatever page is asked.
+  function readyListUrl(list, page, size) {
+    const offset = page * size;
+    const limit = list.limit ? Math.max(1, Math.min(size, list.limit - offset)) : size;
+    return "/api/queries/" + encodeURIComponent(list.query) + "?offset=" + offset + "&limit=" + limit;
+  }
+
+  // Either answer shape as { records, total, capped }: the list route's {content,totalElements} or a query's
+  // {rows,total}.
+  function readListAnswer(payload, ready) {
+    if (!ready) {
+      const content = Array.isArray(payload.content) ? payload.content : [];
+      return { records: content, total: Number(payload.totalElements || content.length), capped: null };
+    }
+    const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    const total = Number(payload.total || rows.length);
+    const over = Boolean(ready.limit && total > ready.limit);
+    return { records: rows, total: over ? ready.limit : total, capped: over ? ready.limit : null };
+  }
+
+  // Export walks what the grid shows: a ready list's own pages when one is open, else null.
+  function readyPage(concept, page, size) {
+    const ready = activeReadyList(concept);
+    return ready
+      ? { url: readyListUrl(ready, page, size), read: function (payload) { return readListAnswer(payload, ready); } }
+      : null;
+  }
+
+  function chooseReadyList(concept, query) {
+    const panel = panelState(concept);
+    panel.readyList = query;
+    panel.page = 0;
+    if (query) { panel.activeViewToken = ""; }
+    const view = window.NPDevViews.get(activeViewName(concept));
+    panel.size = view ? Math.min(100, view.pageSize || 100) : tablePageSize(concept);
+    loadPanel(concept);
+  }
+
+  // A list that asks for a permission: only the server knows who holds it, so it is asked once.
+  async function probeGuardedReadyLists(concept) {
+    const panel = panelState(concept);
+    const unasked = (concept.readyLists || []).filter(function (list) {
+      return list.guarded && panel.readyAllowed[list.query] === undefined;
+    });
+    if (!unasked.length) { return; }
+    unasked.forEach(function (list) { panel.readyAllowed[list.query] = null; });
+    await Promise.all(unasked.map(async function (list) {
+      try {
+        await fetchJson(readyListUrl(list, 0, 1), { method: "GET", headers: headers() });
+        panel.readyAllowed[list.query] = true;
+      } catch (error) {
+        // A refusal hides the list; any other answer offers it and shows what went wrong when it is chosen.
+        panel.readyAllowed[list.query] = error.status === undefined ? null : error.status !== 401 && error.status !== 403;
+      }
+    }));
+    render();
+  }
+
+  // A control that does not apply to a ready list is shown switched off, with the reason, rather than ignored.
+  function turnOff(control) {
+    control.disabled = true;
+    control.title = platformString("app.readyList.off", "Off while a ready list is shown");
+  }
+
+  // "All | Running low | My visits", beside the search box; null when this person has no ready list here.
+  function buildReadyListChoices(concept) {
+    if (!(concept.readyLists || []).length) { return null; }
+    probeGuardedReadyLists(concept);
+    const offered = offeredReadyLists(concept);
+    if (!offered.length) { return null; }
+    const active = activeReadyList(concept);
+    const group = document.createElement("div");
+    group.className = "ready-lists";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", platformString("app.readyList.label", "Lists"));
+    [{ query: "", label: platformString("app.readyList.all", "All") }].concat(offered).forEach(function (list) {
+      const chosen = list.query === (active ? active.query : "");
+      const choice = button(list.label, chosen ? "ready-list primary" : "ready-list", function () {
+        rememberPagerFocus("__ready." + list.query, concept);
+        chooseReadyList(concept, list.query);
+      });
+      choice.setAttribute("aria-pressed", chosen ? "true" : "false");
+      choice.dataset.readyList = list.query;
+      choice.dataset.filterKey = "__ready." + list.query;
+      choice.dataset.filterScope = concept.conceptName;
+      group.appendChild(choice);
+    });
+    return group;
   }
 
   // The list endpoint searches every record. Only when it had to judge rows one by one (a row or field read rule) and
@@ -1320,6 +1435,9 @@
     // no longer be on screen (different page/filter/sort), so starting empty is the only choice that
     // can't silently point the bulk actions bar at rows the user can no longer see.
     panel.selectedIds = [];
+    // Another list, page or filter may be asked for before this answer arrives: only the newest one is shown.
+    const asked = panel.loads = (panel.loads || 0) + 1;
+    const ready = activeReadyList(concept);
     renderAfterLoad(concept);
     try {
       const url = listUrl(concept);
@@ -1329,13 +1447,16 @@
         headers: headers(),
         onResponse: function (response) { truncation = readListTruncation(response); }
       });
+      if (asked !== panel.loads) { return; }
       shellOffline().put(url, payload);
       panel.staleSince = null;
       panel.offlineEmpty = false;
       // A capped search is shown as such (renderPanel's list-truncated-notice), never as the whole answer.
       panel.listTruncated = truncation;
-      panel.records = Array.isArray(payload.content) ? payload.content : [];
-      panel.totalElements = Number(payload.totalElements || panel.records.length);
+      const answer = readListAnswer(payload, ready);
+      panel.records = answer.records;
+      panel.totalElements = answer.total;
+      panel.readyCapped = answer.capped;
       panel.countKnown = true;
       panel.loading = false;
       panel.loadError = null;
@@ -1344,7 +1465,9 @@
       await hydrateReferenceLabels(concept, panel.records);
       await loadDeleteHints(concept, panel);
     } catch (error) {
+      if (asked !== panel.loads) { return; }
       panel.loading = false;
+      panel.readyCapped = null;
       // Nothing known about the cap for rows that did not come from a fresh answer (offline copy, refusal).
       panel.listTruncated = null;
       if (error.status === undefined) {
@@ -1352,9 +1475,10 @@
         // error is never papered over with old data.
         const cached = shellOffline().get(listUrl(concept));
         if (cached) {
-          const cachedPayload = cached.payload;
-          panel.records = Array.isArray(cachedPayload.content) ? cachedPayload.content : [];
-          panel.totalElements = Number(cachedPayload.totalElements || panel.records.length);
+          const kept = readListAnswer(cached.payload, ready);
+          panel.records = kept.records;
+          panel.totalElements = kept.total;
+          panel.readyCapped = kept.capped;
           panel.countKnown = true;
           panel.staleSince = cached.savedAt;
           panel.offlineEmpty = false;
@@ -1892,6 +2016,11 @@
     const panel = panelState(concept);
     const filterableByName = {};
     concept.fields.forEach(function (field) { if (columnFilterable(field)) filterableByName[field.name] = field; });
+    // A drill-down asks for a filtered grid, not for the ready list that happened to be open.
+    if (panel.readyList) {
+      panel.readyList = "";
+      panel.size = tablePageSize(concept);
+    }
     whereParam.split(",").forEach(function (clause) {
       const parts = clause.split(":");
       if (parts.length < 3) return;
@@ -2091,7 +2220,8 @@
       panel.filter = "";
       panel.columnFilters = {};
       panel.page = 0;
-      loadPanel(concept);
+      // Clear also leaves a ready list: everything again.
+      chooseReadyList(concept, "");
     }));
     // Deleted rows of a softDelete concept: shown only to someone who may delete (and so restore) here.
     if (concept.softDelete && conceptAllows(concept, "delete")) {
@@ -2167,10 +2297,19 @@
       section.appendChild(viewSwitcher);
     }
 
+    const ready = activeReadyList(concept);
+    if (panel.readyCapped && ready) {
+      const cappedNotice = document.createElement("div");
+      cappedNotice.className = "list-truncated-notice";
+      cappedNotice.setAttribute("role", "status");
+      cappedNotice.textContent = platformString("app.readyList.capped", "This list shows at most {limit} records.", { limit: String(panel.readyCapped) });
+      section.appendChild(cappedNotice);
+    }
+
     // R7.3: previously this disclosed that Export CSV IGNORED the filter -- now that exportPanelCsv
     // reuses the grid's own request, the honest thing to surface is confirmation of what's active,
     // not a warning about a mismatch that no longer exists.
-    if (panel.filter || columnFiltersActive(panel)) {
+    if (!ready && (panel.filter || columnFiltersActive(panel))) {
       // A14: the active filters are chips (operator and value in words, enum codes as their labels), the
       // sentence about what Export CSV does sits on its own line -- not one " -- " joined wall of text.
       const exportNotice = document.createElement("div");
@@ -2198,9 +2337,14 @@
 
     const filters = document.createElement("div");
     filters.className = "filters";
+    const readyChoices = buildReadyListChoices(concept);
+    if (readyChoices) {
+      filters.appendChild(readyChoices);
+    }
     const input = document.createElement("input");
     input.type = "search";
-    input.value = panel.filter;
+    // A ready list takes no search: the typed text is kept for when the person is back on All.
+    input.value = ready ? "" : panel.filter;
     input.placeholder = platformString("app.filter.placeholder", "Filter");
     input.setAttribute("aria-label", platformString("app.filter.ariaLabel", "Filter {name}", { name: concept.displayName }));
     input.dataset.filterKey = "__global";
@@ -2220,14 +2364,26 @@
       }
     });
     filters.appendChild(input);
-    filters.appendChild(button(platformString("app.filter.search", "Search"), "", function () {
+    const searchButton = button(platformString("app.filter.search", "Search"), "", function () {
       scheduleFilterReload(concept, 0);
-    }));
+    });
+    filters.appendChild(searchButton);
+    if (ready) {
+      turnOff(input);
+      turnOff(searchButton);
+    }
     // T3 (UI review 2026-12-08): the per-column filter row is folded behind this button instead of doubling the
     // header's height on every list. The row stays in the DOM (`.column-filter[data-field]` is a hook for browser
     // routines); it opens by itself while a column filter has a value.
     if (visibleFields(concept, panel).some(columnFilterable)) {
-      filters.appendChild(buildColumnFiltersToggle(panel, section));
+      const columnFiltersToggle = buildColumnFiltersToggle(panel, section);
+      if (ready) {
+        turnOff(columnFiltersToggle);
+        columnFiltersToggle.setAttribute("aria-expanded", "false");
+        // The count of the grid's own filters would read as filters on this list.
+        columnFiltersToggle.querySelectorAll(".column-filters-count").forEach(function (count) { count.remove(); });
+      }
+      filters.appendChild(columnFiltersToggle);
     }
     // Table or cards, and the sort that cards need in place of their missing headers, belong to the list: a board or
     // a calendar draws neither, so the toolbar does not offer them there.
@@ -2235,10 +2391,18 @@
       filters.appendChild(buildLayoutToggle(concept, section));
       const cardSort = buildCardSort(concept, panel);
       if (cardSort) {
+        if (ready) { cardSort.querySelectorAll("select, button").forEach(turnOff); }
         filters.appendChild(cardSort);
       }
     }
     section.appendChild(filters);
+    if (ready) {
+      const readyNote = document.createElement("div");
+      readyNote.className = "ready-list-note";
+      readyNote.setAttribute("role", "status");
+      readyNote.textContent = platformString("app.readyList.note", "“{list}” comes already filtered and sorted, so search, column filters and sorting are off. Choose All to use them.", { list: ready.label });
+      section.appendChild(readyNote);
+    }
 
     // R7.4: opt-in per concept -- only rendered when the model declares this grid's
     // `views__<Concept>` property (see savedViewsSupported), so an app that predates the feature
@@ -2300,7 +2464,7 @@
       }
       if (viewElement) {
         section.appendChild(viewElement);
-        section.appendChild(renderPager(concept, panel));
+        if (!viewImpl.ownWindow) { section.appendChild(renderPager(concept, panel)); }
         return section;
       }
     }
@@ -2629,12 +2793,15 @@
       }
       return wrap;
     }
-    const hasActiveFilter = Boolean(panel.filter) || columnFiltersActive(panel);
+    const ready = activeReadyList(concept);
+    const hasActiveFilter = Boolean(ready) || Boolean(panel.filter) || columnFiltersActive(panel);
     const message = document.createElement("p");
     message.className = "empty-state-message";
-    // Why an empty list is empty, in the order a person would ask: filters, no access to the concept at all,
-    // a rule that shows each role only its own rows, and only then "nothing has been created".
-    message.textContent = hasActiveFilter
+    // Why an empty list is empty, in the order a person would ask: the ready list or the filters, no access to the
+    // concept at all, a rule that shows each role only its own rows, and only then "nothing has been created".
+    message.textContent = ready
+        ? platformString("app.readyList.empty", "Nothing in “{list}” right now.", { list: ready.label })
+        : hasActiveFilter
         ? platformString("app.empty.filtered", "No {name} match the current filters.", { name: concept.displayName })
         : !conceptAllows(concept, "list")
             ? platformString("app.empty.noAccess", "Your role cannot see {name}.", { name: concept.displayName })
@@ -2735,13 +2902,10 @@
     el.appendChild(badge);
   }
 
-  // R5.5/GAP-2: purely a courtesy hint that a field's WRITE is server-gated by a declared
-  // field.access.write rule -- see isFieldReadonlyByCondition's own comment for why this generic
-  // UI cannot evaluate the rule itself and instead renders the field read-only unconditionally
-  // whenever this badge shows. Never appended for accessReadScoped alone (a denied read is simply
-  // absent from the record already -- there is no field to badge).
+  // R5.5/GAP-2: the lock beside a field this person's roles may not write (writeRefused). Never appended for
+  // accessReadScoped alone (a denied read is simply absent from the record already -- there is no field to badge).
   function appendAccessBadge(el, field) {
-    if (!field || !field.accessWriteScoped) {
+    if (!field || !field.accessWriteScoped || !writeRefused(field)) {
       return;
     }
     const badge = document.createElement("span");
@@ -2755,6 +2919,7 @@
 
   function renderTable(concept, panel) {
     const fields = visibleFields(concept, panel);
+    const ready = activeReadyList(concept);
     const table = document.createElement("table");
     table.className = "records";
     const thead = document.createElement("thead");
@@ -2791,8 +2956,11 @@
         th.className = "sortable";
         // A sortable header is a real button (Enter/Space and the screen reader's button mode come with it);
         // aria-sort on the header cell says which way (or "none"), and the arrow lives in its own aria-hidden span.
-        const sorted = panel.sort === field.name;
-        th.setAttribute("aria-sort", sorted ? (panel.direction === "desc" ? "descending" : "ascending") : "none");
+        // A ready list arrives in its query's order: the header stays, switched off and claiming no sort.
+        const sorted = !ready && panel.sort === field.name;
+        if (!ready) {
+          th.setAttribute("aria-sort", sorted ? (panel.direction === "desc" ? "descending" : "ascending") : "none");
+        }
         const sortButton = button(field.label || field.name, "sort-header", function () {
           if (panel.sort === field.name) {
             panel.direction = panel.direction === "asc" ? "desc" : "asc";
@@ -2807,6 +2975,7 @@
         });
         sortButton.dataset.filterKey = "__sort." + field.name;
         sortButton.dataset.filterScope = concept.conceptName;
+        if (ready) { turnOff(sortButton); }
         if (sorted) {
           const indicator = document.createElement("span");
           indicator.className = "sort-indicator";
@@ -2827,7 +2996,7 @@
     headRow.appendChild(actionHead);
     thead.appendChild(headRow);
     const columnFilterRow = buildColumnFilterRow(concept, panel, fields);
-    columnFilterRow.hidden = !columnFiltersVisible(panel);
+    columnFilterRow.hidden = Boolean(ready) || !columnFiltersVisible(panel);
     thead.appendChild(columnFilterRow);
     table.appendChild(thead);
 
@@ -3269,6 +3438,12 @@
 
   function applySavedView(concept, view) {
     const panel = panelState(concept);
+    // A saved view is about the grid's own list.
+    if (panel.readyList) {
+      panel.readyList = "";
+      const active = window.NPDevViews.get(activeViewName(concept));
+      panel.size = active ? Math.min(100, active.pageSize || 100) : tablePageSize(concept);
+    }
     panel.filter = view.filter || "";
     panel.columnFilters = view.columnFilters ? JSON.parse(JSON.stringify(view.columnFilters)) : {};
     panel.sort = view.sort || panel.sort;
@@ -3425,7 +3600,10 @@
       }
     });
     bar.appendChild(select);
-    bar.appendChild(button(platformString("app.views.save", "Save view…"), "", function () { promptSaveView(concept); }));
+    const save = button(platformString("app.views.save", "Save view…"), "", function () { promptSaveView(concept); });
+    // A view is the grid's own filter and sort, which a ready list does not use.
+    if (activeReadyList(concept)) { turnOff(save); }
+    bar.appendChild(save);
     bar.appendChild(button(platformString("app.views.delete", "Delete view"), "danger", function () { deleteSelectedView(concept); }));
     return bar;
   }
@@ -4470,6 +4648,43 @@
     return copy;
   }
 
+  // A transition whose guard only asks for a role (the manifest's anyRole) is offered to who holds one. Any other
+  // guard may depend on the record, so it is offered and the server decides. Case-blind, like the server's check.
+  function mayTakeTransition(move) {
+    return !move || !move.anyRole || holdsOneOf(move.anyRole);
+  }
+
+  // Case-blind, like the server's $user.roles.contains.
+  function holdsOneOf(roles) {
+    const mine = state.roles.map(function (role) { return String(role).toUpperCase(); });
+    return roles.some(function (role) { return mine.indexOf(String(role).toUpperCase()) !== -1; });
+  }
+
+  function withStatesOnly(field, states) {
+    const copy = Object.assign({}, field);
+    copy.enumValues = (field.enumValues || []).filter(function (value) { return states.indexOf(String(value)) !== -1; });
+    copy.enumOptions = (field.enumOptions || []).filter(function (option) { return option && states.indexOf(String(option.value)) !== -1; });
+    return copy;
+  }
+
+  // The status field of an existing record: what is stored, plus where this person may move it from there, plus what
+  // the form is opened with (a board move or a kept change). A record with no status yet may take any, as the server
+  // says, so the field stays as declared.
+  function onlyReachableStates(field, stored, chosen) {
+    if (!field.lifecycleMoves || stored === undefined || stored === null || stored === "") { return field; }
+    const states = [String(stored), String(chosen)];
+    field.lifecycleMoves.forEach(function (move) {
+      if (String(move.from) === String(stored) && mayTakeTransition(move)) { states.push(String(move.to)); }
+    });
+    return withStatesOnly(field, states);
+  }
+
+  // A change to several records at once: they may stand in different states, so every state some permitted move ends in.
+  function onlyTargetStates(field) {
+    if (!field.lifecycleMoves) { return field; }
+    return withStatesOnly(field, field.lifecycleMoves.filter(mayTakeTransition).map(function (move) { return String(move.to); }));
+  }
+
   function buildFormElement(concept, mode, record, onDone) {
     const form = document.createElement("form");
     form.className = "record-form";
@@ -4550,13 +4765,17 @@
         label.appendChild(labelHead);
         // A new record starts with what the model says it starts with (`default`, or the lifecycle's initial state) --
         // except in a field this person may not write, which the server would refuse to take from them.
-        const locked = field.accessWriteScoped || Boolean(field.permissionOverlay && field.permissionOverlay.editable === false);
+        const locked = writeRefused(field);
         // Only an administrator may create a record in a later state (the server refuses anyone else), so anyone else
         // is offered the first one only.
         const firstStateOnly = mode === "create" && Boolean(field.initialState) && !mayStartInAnyState();
         const startsWith = firstStateOnly ? (locked ? "" : field.initialState)
             : record ? record[field.name] : (field.default === undefined || locked ? "" : field.default);
-        const input = createInput(firstStateOnly ? onlyInitialState(field) : field, startsWith,
+        // record._npdevHeld: what the server holds, when the form is opened on a record that already carries a change
+        // (not enumerable: it is a note beside the record, never one of its values).
+        const offered = mode === "edit" && record
+            ? onlyReachableStates(field, (record._npdevHeld || record)[field.name], record[field.name]) : field;
+        const input = createInput(firstStateOnly ? onlyInitialState(field) : offered, startsWith,
             record ? record[concept.idField] : null);
         // R7.1: editing a flagged field clears ONLY that field's own highlight, so fixing one
         // problem does not hide the ones the user has not addressed yet.
@@ -5226,7 +5445,8 @@
       return;
     }
     const changes = typedChanges(concept, form);
-    const next = openForm(concept, "edit", Object.assign({}, theirs, changes));
+    const merged = Object.defineProperty(Object.assign({}, theirs, changes), "_npdevHeld", { value: theirs });
+    const next = openForm(concept, "edit", merged);
     next._npdevStored = theirs; // what "emptied" and the version are judged against
     Object.keys(changes).forEach(function (name) { next._npdevEdited[name] = true; });
     next._npdevTouched = true; // still unsaved: leaving asks first
@@ -5251,6 +5471,11 @@
     const blocked = [];
     for (const field of formFields(concept, mode)) {
       if (!isFieldVisible(field, values)) {
+        continue;
+      }
+      // A field this person may not write is not sent: an update keeps what is stored, a new record takes the model's
+      // default, and the server says when a value is missing.
+      if (writeRefused(field)) {
         continue;
       }
       const control = form.elements[field.name];
@@ -6393,11 +6618,11 @@
 
   // CARVE-1 modules: begin (generated block; edit via views/*.js)
   const { loadStore, renderStorePanel, loadBoxView, renderBoxViewPanel, loadPromotion, renderPromotionPanel } = NPDevViews.module("adminPanels", { BOX_VIEW_SECTION, PROMOTION_SECTION, STORE_SECTION, badgeCell, button, fetchJson, headerRow, headers, lineageCell, notify, openModal, render, renderReadFailure, sectionId, setStatus, state, text, textCell, visibleConcepts });
-  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, mayStartInAnyState, notify,panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution });
-  const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, reloadAfterMutation, setStatus, text, visibleFields });
+  const { loadDeclaredPanel, renderDeclaredPanel } = NPDevViews.module("declaredPanels", { button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, mayStartInAnyState, notify,panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution, writeRefused });
+  const { exportPanelCsv, exportPanelXlsx, importCellToPayloadValue, openImportDialog, buildCsv, csvFilenameFor, downloadCsv, neutralizeCsvFormula } = NPDevViews.module("csvIo", { baseQueryParams, button, fetchJson, fieldViolations, formFields, headerRow, headers, notify, openModal, panelState, readListTruncation, readyPage, reloadAfterMutation, setStatus, text, visibleFields });
   const { loadDataImportCatalog, dataImportsFor, openDataImportsDialog } = NPDevViews.module("dataImports", { button, fetchJson, headers, notify, openModal, reloadAfterMutation, onCatalogLoaded: function () { render(); } });
   const { createInput, createReferenceCombobox, sanitizeRichText, datetimeLocalToInstant } = NPDevViews.module("formInputs", { button, closeModalIn, createCustomWidgetInput, el, fetchJson, fetchReferenceOptionRows, fileHandleUrl, formatValue, headers, humanize, isImageField, isImageFileValue, labelRows, loadReferenceLabel, lookupLabel, openModalInto, referenceCacheKey, referenceOptionsTruncatedText, renderReadFailure, setStatus, state, text, whereExpression });
-  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, conceptAllows, createInput,csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
+  const { isRowSelected, toggleRowSelected, postConceptBatch, buildBulkActionsBar } = NPDevViews.module("bulkActions", { buildCsv, button, closeModal, conceptAllows, createInput,onlyTargetStates,csvFilenameFor, downloadCsv, fetchJson, formFields, headerRow, headers, importCellToPayloadValue, neutralizeCsvFormula, notify, offerUndoDelete, openDetailsMany, openModal, reloadAfterMutation, render, setStatus, textCell, visibleFields });
   const { homeEntry, homeHasDashboard, loadHomeTasks, renderHomeSection, resetDashboard } = NPDevViews.module("home", { HOME_SECTION, deriveNativeGroups, fetchJson, findConcept, headers, loadPanel, openRecordById, panelSectionRef, refreshHome, sectionId, state });
   const { decorateCell, decorateTable } = NPDevViews.module("cellEdit", { button, canRestoreField, controlValue, createInput, fetchJson, friendlyServerMessage, headers, isFieldRequiredNow, loadPanel, notify, npIcon, openForm, panelState, queueOfflineWrite, recordDisplayLabel, registerOpenForm, reloadAfterMutation, render, renderFieldValue, typedValue });
   // CARVE-1 modules: end

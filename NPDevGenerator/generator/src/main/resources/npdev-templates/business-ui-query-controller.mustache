@@ -259,6 +259,12 @@ public class GeneratedQueryController {
         return body;
     }
 
+    private boolean rowScoped(String conceptName) {
+        return modelHolder.get().getConcepts().stream()
+                .anyMatch(concept -> concept.getName().equalsIgnoreCase(conceptName) && concept.getAccess() != null
+                        && concept.getAccess().getRead() != null && !concept.getAccess().getRead().isBlank());
+    }
+
     private Map<String, Object> runPlain(
             CompiledQuery query, ExecutionContext context, Map<String, Object> bound, HttpServletRequest request) {
         List<ConceptQuery.Filter> filters = ConceptQueryPredicateCompiler.compileToConceptQueryFilters(
@@ -267,11 +273,20 @@ public class GeneratedQueryController {
         int declaredLimit = query.limit() != null && query.limit() > 0 ? query.limit() : ConceptQuery.DEFAULT_LIMIT;
         int offset = parseOffset(request);
         int limit = parseLimit(request, declaredLimit);
-        ConceptQuery conceptQuery = new ConceptQuery(filters, sorts, offset, limit);
+        // The gateway applies a row rule AFTER the store's window, so a window alone holds only part of the caller's
+        // rows and leaves others on no page: read up to the ceiling and cut the page here. A page past the ceiling is
+        // still the store's own window.
+        boolean cutHere = rowScoped(query.concept()) && (long) offset + limit <= ConceptQuery.MAX_LIMIT;
+        ConceptQuery conceptQuery = new ConceptQuery(
+                filters, sorts, cutHere ? 0 : offset, cutHere ? ConceptQuery.MAX_LIMIT : limit);
         ConceptPage page = conceptGateway.query(new ConceptQueryRequest(query.concept(), conceptQuery), context);
+        List<ConceptRecord> items = page.items();
+        if (cutHere) {
+            items = items.subList(Math.min(offset, items.size()), Math.min(offset + limit, items.size()));
+        }
 
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (ConceptRecord record : page.items()) {
+        for (ConceptRecord record : items) {
             rows.add(record.data());
         }
         Map<String, Object> body = new LinkedHashMap<>();

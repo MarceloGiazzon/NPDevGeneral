@@ -312,10 +312,24 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 ruleProfilesForRead(effectiveContext)
         );
 
+        // Neither the search, the filters nor the sort of a query answers from a value this caller is not shown.
+        HiddenValueQuery hiddenValues = hiddenValueQuery(requestContext);
+        ConceptQuery asked = request.query();
+        List<ConceptQuery.Sort> sorts = hiddenValues == null
+                ? asked.sorts() : hiddenValues.shownSorts(request.conceptName(), asked.sorts());
+
         // A person's own list request (the generated grid, its export, /page): see CallerQueryExecutor.
-        if (request.query().callerSearch() != null) {
+        if (asked.callerSearch() != null) {
             ConceptPage result = new CallerQueryExecutor(store, semanticPolicy, parentReads())
-                    .run(tenantId, request.conceptName(), request.query(), requestContext);
+                    .run(tenantId, request.conceptName(), new ConceptQuery(
+                            asked.filters(), sorts, asked.offset(), asked.limit(), asked.callerSearch()), requestContext);
+            audit(effectiveContext, "CONCEPT_LIST", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
+            trace(requestContext, "SUCCESS", "allowed", decision);
+            return result;
+        }
+
+        if (hiddenValues != null && hiddenValues.asksAboutHidden(request.conceptName(), asked.filters())) {
+            ConceptPage result = hiddenValues.run(tenantId, request.conceptName(), asked, sorts);
             audit(effectiveContext, "CONCEPT_LIST", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
             trace(requestContext, "SUCCESS", "allowed", decision);
             return result;
@@ -323,7 +337,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
 
         // Push the filter/sort/page window down to the store (SQL LIMIT/OFFSET on JDBC), then apply
         // per-record field visibility to the returned page only -- never materialize the whole table.
-        ConceptPage page = store.query(tenantId, request.conceptName(), request.query());
+        ConceptPage page = store.query(tenantId, request.conceptName(),
+                new ConceptQuery(asked.filters(), sorts, asked.offset(), asked.limit()));
         ConceptGatewaySemanticPolicy.ParentRecordLookup parents = parentReads();
         parents.prefetch(tenantId, request.conceptName(), page.items());
         List<ConceptRecord> visible = new ArrayList<>(page.items().size());
@@ -346,8 +361,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         // ConceptQuery.MAX_LIMIT, the platform's existing single-query ceiling) to count exactly the
         // rows this caller may see.
         if (semanticPolicy.hasRowReadScope(request.conceptName())) {
-            ConceptQuery unpaged = new ConceptQuery(
-                    request.query().filters(), request.query().sorts(), 0, ConceptQuery.MAX_LIMIT);
+            ConceptQuery unpaged = new ConceptQuery(asked.filters(), sorts, 0, ConceptQuery.MAX_LIMIT);
             ConceptPage unpagedResult = store.query(tenantId, request.conceptName(), unpaged);
             parents.prefetch(tenantId, request.conceptName(), unpagedResult.items());
             long readableTotal = unpagedResult.items().stream()
@@ -401,6 +415,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         String tenantId = enforceTenant(
                 request.tenantId(), effectiveContext, "CONCEPT_AGGREGATE", request.conceptName(), "*");
         enforcePermission(effectiveContext, "concept.list", request.conceptName(), "CONCEPT_AGGREGATE", "*");
+        refuseHiddenValues(request, tenantId, effectiveContext);
 
         // B34: an access.read that reads a referenced record cannot be pushed into SQL. Without a groupBy join the rows
         // are read, judged one by one and aggregated here; with a join it stays refused below.
@@ -465,6 +480,41 @@ public final class DefaultConceptGateway implements ConceptGateway {
         audit(effectiveContext, "CONCEPT_AGGREGATE", request.conceptName(), "*", "SUCCESS", "allowed", tenantId);
         trace(requestContext, "SUCCESS", "allowed", decision);
         return result;
+    }
+
+    /**
+     * What guards a query against values its caller is not shown, or null when nothing does: the platform, and a query
+     * the application's own logic asks ({@link AuthoredWrites}: a procedure, an import, a public page), read them all.
+     */
+    private HiddenValueQuery hiddenValueQuery(ConceptGatewayRequestContext requestContext) {
+        return AuthoredWrites.active() || ExecutionContext.isSystem(requestContext.executionContext())
+                ? null
+                : new HiddenValueQuery(store, semanticPolicy, parentReads(), requestContext);
+    }
+
+    /** A total or group answers from records the caller never sees one by one: it takes only values shown on all. */
+    private void refuseHiddenValues(ConceptAggregateRequest request, String tenantId, ExecutionContext context) {
+        HiddenValueQuery hiddenValues = hiddenValueQuery(requestContext(
+                ConceptGatewayOperation.LIST, request.conceptName(), "*", tenantId, Map.of(), context,
+                Optional.empty()));
+        if (hiddenValues == null) {
+            return;
+        }
+        ConceptAggregateQuery query = request.query();
+        List<String> paths = new ArrayList<>(HiddenValueQuery.fieldsOf(query.filters()));
+        query.groupBy().forEach(group -> paths.add(group.field()));
+        query.aggregates().forEach(function -> {
+            if (function.field() != null && !function.field().isBlank()) {
+                paths.add(function.field());
+            }
+        });
+        for (String path : paths) {
+            hiddenValues.hiddenAlong(request.conceptName(), path).ifPresent(hidden -> {
+                audit(context, "CONCEPT_AGGREGATE", request.conceptName(), "*", "DENIED", "field-read", tenantId);
+                throw new ConceptGatewayAccessDeniedException("FIELD_READ_DENIED",
+                        semanticPolicy.hiddenFieldRefusal(hidden.concept(), hidden.field(), context.locale()));
+            });
+        }
     }
 
     /**
@@ -731,8 +781,8 @@ public final class DefaultConceptGateway implements ConceptGateway {
         ConceptRecord saved;
         try {
             enforceStoredRowRules(requestContext, decision.data());
-            saved = store.save(
-                    new ConceptRecord(request.conceptName(), request.id(), tenantId, decision.data(), rowVersion));
+            saved = store.save(new ConceptRecord(request.conceptName(), request.id(), tenantId,
+                    withNextRecordVersion(request.conceptName(), previous, decision.data()), rowVersion));
         } catch (ConceptStoreOptimisticLockException exception) {
             audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "CONFLICT", "optimistic_lock", tenantId);
             throw new ConceptGatewayOptimisticLockException(
@@ -751,6 +801,25 @@ public final class DefaultConceptGateway implements ConceptGateway {
         audit(effectiveContext, "CONCEPT_WRITE", request.conceptName(), request.id(), "SUCCESS", "allowed", tenantId);
         trace(requestContext.withData(saved.data()), "SUCCESS", "allowed", decision);
         return saved;
+    }
+
+    /** The platform's column a person's open form is checked against; a model cannot declare a field of this name. */
+    private static final String RECORD_VERSION = "version";
+
+    /**
+     * A write over a stored row moves its {@code version}, whatever the write said. The generated update refuses a form
+     * whose version is not the stored one; while only the REST update moved it, a form opened before a screen, a bulk
+     * change, a procedure or an import saved the old values back without a word.
+     */
+    private Map<String, Object> withNextRecordVersion(
+            String conceptName, Optional<ConceptRecord> previous, Map<String, Object> written) {
+        Object stored = previous.map(record -> record.data().get(RECORD_VERSION)).orElse(null);
+        if (!(stored instanceof Number version) || !semanticPolicy.keepsRecordVersion(conceptName)) {
+            return written;
+        }
+        Map<String, Object> next = new LinkedHashMap<>(written);
+        next.put(RECORD_VERSION, version.longValue() + 1);
+        return next;
     }
 
     /**
@@ -1517,10 +1586,19 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 context.withData(row),
                 (concept, fields, values, excludeId) -> store.existsUnique(tenantId, concept, fields, values, excludeId));
         // An update is held to the transition's guard and requiredPayload, asked of the person the flow runs for. A
-        // create has no transition.
-        ConceptSemanticDecision transition = previous.isEmpty() ? null
-                : semanticPolicy.validateLifecycleTransition(new ConceptGatewayRequestContext(
-                        ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row, guardActor, previous));
+        // create has no transition: it starts in the initial state, unless the writer may name any (see
+        // enforceCreateState).
+        ConceptSemanticDecision transition;
+        if (previous.isPresent()) {
+            transition = semanticPolicy.validateLifecycleTransition(new ConceptGatewayRequestContext(
+                    ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row, guardActor, previous));
+        } else if (mayNameAnyState(guardActor)) {
+            transition = null;
+        } else {
+            transition = semanticPolicy.validateCreateState(new ConceptGatewayRequestContext(
+                    ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, row,
+                    guardActor == null ? ExecutionContext.anonymous() : guardActor, previous));
+        }
         if (transition == null || transition.allowed()) {
             // B33: the same refusal the gateway's own writes give for a new reference to a record this person can't read.
             transition = semanticPolicy.refuseUnreadableReferences(new ConceptGatewayRequestContext(
@@ -1551,6 +1629,73 @@ public final class DefaultConceptGateway implements ConceptGateway {
         enforceWriteRules(requestContext, "CONCEPT_WRITE");
     }
 
+    /** The key a file descriptor names (a map, or its JSON), or null when the value is not one. */
+    private static String fileKey(Object value) {
+        return FileDescriptorKey.of(value);
+    }
+
+    /**
+     * A file belongs to the records that hold it. Putting it into a record serves it to that record's readers, so it
+     * takes someone who reads a record that already holds it; a key no record holds is a new upload.
+     */
+    private void enforceFileValues(ConceptGatewayRequestContext requestContext, String action) {
+        ExecutionContext context = requestContext.executionContext();
+        if (context == null || AuthoredWrites.active() || ExecutionContext.isSystem(context)) {
+            return;
+        }
+        Map<String, List<String>> fileFields = semanticPolicy.fileFields();
+        Map<String, Object> stored = requestContext.previousRecord().map(ConceptRecord::data).orElse(Map.of());
+        for (Map.Entry<String, List<String>> entry : fileFields.entrySet()) {
+            if (!entry.getKey().equalsIgnoreCase(requestContext.conceptName())) {
+                continue;
+            }
+            for (String field : entry.getValue()) {
+                Object value = requestContext.data().get(field);
+                if (value == null || String.valueOf(value).isBlank() || "null".equals(String.valueOf(value))
+                        || Objects.equals(value, stored.get(field))) {
+                    continue;
+                }
+                String key = fileKey(value);
+                if (key != null && (key.equals(fileKey(stored.get(field)))
+                        || mayAttach(key, fileFields, requestContext))) {
+                    continue;
+                }
+                audit(context, action, requestContext.conceptName(), requestContext.id(), "DENIED", "file_refused",
+                        requestContext.tenantId());
+                throw new ConceptGatewayAccessDeniedException("FILE_NOT_ATTACHABLE",
+                        semanticPolicy.fileRefusal(requestContext.conceptName(), field, context.locale()));
+            }
+        }
+    }
+
+    private boolean mayAttach(
+            String key, Map<String, List<String>> fileFields, ConceptGatewayRequestContext requestContext) {
+        ExecutionContext context = requestContext.executionContext();
+        String tenantId = requestContext.tenantId();
+        boolean held = false;
+        for (Map.Entry<String, List<String>> entry : fileFields.entrySet()) {
+            for (String field : entry.getValue()) {
+                ConceptPage holders = store.query(tenantId, entry.getKey(), new ConceptQuery(
+                        List.of(new ConceptQuery.Filter(field, ConceptQuery.Operator.CONTAINS, key)),
+                        List.of(), 0, ConceptQuery.MAX_LIMIT));
+                for (ConceptRecord holder : holders.items()) {
+                    if (!key.equals(fileKey(holder.data().get(field)))) {
+                        continue;
+                    }
+                    held = true;
+                    ConceptGatewayRequestContext read = requestContext(ConceptGatewayOperation.LIST,
+                            entry.getKey(), holder.id(), tenantId, Map.of(), context, Optional.empty());
+                    if (isPermitted(context, "concept.read", entry.getKey())
+                            && semanticPolicy.isRowReadable(holder, read, parentReads())
+                            && semanticPolicy.filterVisibleFields(holder, read).data().get(field) != null) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return !held;
+    }
+
     /**
      * What a write is asked of the {@code access.write} rules: row scope, then field scope. A create is asked about the
      * row as its own defaults will leave it ({@link ConceptGatewaySemanticPolicy#rowForCreateRules}), so an owner left
@@ -1562,6 +1707,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         if (requestContext.previousRecord().isPresent()) {
             enforceRowWritable(requestContext, action);
             enforceFieldWriteAccess(requestContext, action);
+            enforceFileValues(requestContext, action);
             return;
         }
         Map<String, Object> createRow = semanticPolicy.rowForCreateRules(requestContext, parentReads());
@@ -1569,6 +1715,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
             denyRowScope(requestContext, action);
         }
         denyFields(requestContext, action, semanticPolicy.deniedWriteFields(requestContext, createRow));
+        enforceFileValues(requestContext, action);
     }
 
     /**
@@ -1621,14 +1768,18 @@ public final class DefaultConceptGateway implements ConceptGateway {
     /**
      * The values a caller typed may create a record only in the lifecycle's initial state. An administrator, the
      * platform (seeding, the scheduler) and the application's own logic ({@link AuthoredWrites}) may name any declared
-     * one. A flow's write never reaches here: it is judged by {@link #previewFlowWrite}.
+     * one. A flow's write never reaches here: {@link #previewFlowWrite} asks the same of it.
      */
     private void enforceCreateState(ConceptGatewayRequestContext requestContext, ExecutionContext context) {
-        if (AuthoredWrites.active() || ExecutionContext.isSystem(context)
-                || context.hasRole("ADMIN") || context.hasRole("SUPERUSER")) {
+        if (mayNameAnyState(context)) {
             return;
         }
         enforceSemanticDecision(requestContext, semanticPolicy.validateCreateState(requestContext));
+    }
+
+    private static boolean mayNameAnyState(ExecutionContext context) {
+        return AuthoredWrites.active() || ExecutionContext.isSystem(context)
+                || context != null && (context.hasRole("ADMIN") || context.hasRole("SUPERUSER"));
     }
 
     /**
@@ -1654,15 +1805,14 @@ public final class DefaultConceptGateway implements ConceptGateway {
 
     private void denyRowScope(ConceptGatewayRequestContext requestContext, String action) {
         ExecutionContext context = requestContext.executionContext();
-        String message = "Concept Gateway denied row-level write access for concept " + requestContext.conceptName();
-        audit(context, action, requestContext.conceptName(), requestContext.id(), "DENIED", "row_scope_denied", requestContext.tenantId());
-        trace(
-                requestContext,
-                "DENIED",
-                "row_scope_denied",
-                ConceptSemanticDecision.deny("ROW_SCOPE_DENIED", message)
-        );
-        throw new ConceptGatewayAccessDeniedException("ROW_SCOPE_DENIED", message);
+        Optional<String> closed = semanticPolicy.closedRecordRefusal(requestContext, store::findById);
+        String code = closed.isPresent() ? "RECORD_CLOSED" : "ROW_SCOPE_DENIED";
+        String reason = code.toLowerCase(java.util.Locale.ROOT);
+        String message = closed.orElse(
+                "Concept Gateway denied row-level write access for concept " + requestContext.conceptName());
+        audit(context, action, requestContext.conceptName(), requestContext.id(), "DENIED", reason, requestContext.tenantId());
+        trace(requestContext, "DENIED", reason, ConceptSemanticDecision.deny(code, message));
+        throw new ConceptGatewayAccessDeniedException(code, message);
     }
 
     /**

@@ -83,6 +83,7 @@ final class BoardManifestBuilder {
                 node.put("label", isBlank(transition.getActionLabel()) ? transition.getTo() : transition.getActionLabel());
                 node.put("requires", transition.getRequiredPayload() == null ? List.of() : transition.getRequiredPayload());
                 node.put("guarded", !isBlank(transition.getGuard()));
+                LifecycleRoleGuard.anyRole(transition.getGuard()).ifPresent(roles -> node.put("anyRole", roles));
                 transitions.add(node);
             }
         }

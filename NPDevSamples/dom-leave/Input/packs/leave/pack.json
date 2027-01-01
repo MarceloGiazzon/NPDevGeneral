@@ -19,7 +19,7 @@
       "Cancelling a request that is waiting on a task leaves the task open; a later decision on it is ignored.",
       "Part-days are allowed down to half a day; hours are not modelled.",
       "An employee sees only their own leave requests: each request records the login of who filed it (employeeId, filled from $user.id), and the employee role may read, and file, only requests carrying its own login, in lists, single reads and the derived queries (PendingLeave, LeaveTakenByEmployee) alike; a request filed with another login is refused. Approvers, HR and ADMIN see every request. employeeName is still typed in, so the name on a request can differ from the login it belongs to. Say whether an approver should see only their own team's requests.",
-      "Creating a request directly (not through the RequestLeave flow) leaves it PENDING with no task for any approver; only the flow puts it in front of someone.",
+      "Creating a request directly (the New button or a REST create) runs the same RequestLeave flow, so an approver gets the task. A data import that the app declares does not run it: imported requests get no task.",
       "Nobody is notified when a request is decided."
     ]
   },

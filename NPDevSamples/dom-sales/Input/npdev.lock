@@ -12,8 +12,8 @@
       "sourcePath" : "packs/products/pack.json"
     },
     "sales" : {
-      "resolvedVersion" : "3.0.0",
-      "digest" : "sha256:7ee2744aad236a34d08bd2304ad5a208617560ddf07c04a54b3d84d243e76925",
+      "resolvedVersion" : "4.0.0",
+      "digest" : "sha256:80a650494541581188e74d6925218b01f2243a90b2366268c690c5e35c5cd3f7",
       "sourcePath" : "packs/sales/pack.json"
     }
   }

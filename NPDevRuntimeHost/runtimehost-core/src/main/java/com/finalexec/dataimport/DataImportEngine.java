@@ -358,8 +358,11 @@ final class DataImportEngine {
         List<ConceptRecord> out = new ArrayList<>();
         int offset = 0;
         while (true) {
-            ConceptPage page = gateway.query(new ConceptQueryRequest(conceptName, context.tenantId(),
-                    new ConceptQuery(filters, List.of(ConceptQuery.Sort.asc("id")), offset, ConceptQuery.MAX_LIMIT)), context);
+            ConceptQuery query = new ConceptQuery(
+                    filters, List.of(ConceptQuery.Sort.asc("id")), offset, ConceptQuery.MAX_LIMIT);
+            // The import's own match keys, which may be fields nobody is shown.
+            ConceptPage page = AuthoredWrites.run(() ->
+                    gateway.query(new ConceptQueryRequest(conceptName, context.tenantId(), query), context));
             out.addAll(page.items());
             if (!page.hasMore() || page.items().isEmpty()) {
                 return out;

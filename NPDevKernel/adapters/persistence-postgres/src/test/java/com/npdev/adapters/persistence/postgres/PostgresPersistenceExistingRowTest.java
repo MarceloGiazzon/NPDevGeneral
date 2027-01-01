@@ -104,6 +104,19 @@ class PostgresPersistenceExistingRowTest {
     }
 
     @Test
+    void aSaveOverARowMovesItsRowVersionSoAnOlderSaveIsSeen() throws SQLException {
+        execute("ALTER TABLE tickets ADD COLUMN row_version BIGINT DEFAULT 3 NOT NULL");
+
+        adapter.save("Ticket", entity(PersistenceCapabilityContract.WRITE_MODE_UPDATE, "id", "live", "note", "x"));
+        assertEquals("4", column("live", "row_version"));
+        adapter.save("Ticket", entity(null, "id", "live", "note", "y"));
+        assertEquals("5", column("live", "row_version"));
+
+        adapter.save("Ticket", entity(null, "id", "new", "note", "z"));
+        assertEquals("3", column("new", "row_version"));
+    }
+
+    @Test
     void anInsertOnlySaveNeverWritesOverARow() throws SQLException {
         for (String id : new String[] {"live", "gone"}) {
             String message = refusal(entity(PersistenceCapabilityContract.WRITE_MODE_INSERT, "id", id, "note", "x"));

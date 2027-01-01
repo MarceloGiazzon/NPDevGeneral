@@ -61,6 +61,11 @@ class DeleteRuleTest(unittest.TestCase):
                          _codes(self._model("restrict", {"delete": "$user.roles.contains('ADMIN')"})))
         self.assertNotIn("LINT_CASCADE_BYPASSES_RULE", _codes(self._model("cascade", {"write": "true"})))
 
+    def test_a_parent_with_its_own_delete_rule_stays_quiet(self):
+        model = self._model("cascade", {"write": "parentField('entryId', 'status') == 'DRAFT'"})
+        model["concepts"][0]["access"] = {"delete": "$user.roles.contains('ADMIN') || status == 'DRAFT'"}
+        self.assertNotIn("LINT_CASCADE_BYPASSES_RULE", _codes(model))
+
 
 class OwnerWriteTest(unittest.TestCase):
     OWN = REP + " || $user.roles.contains(role('salesRep')) && ownerId == $user.id"

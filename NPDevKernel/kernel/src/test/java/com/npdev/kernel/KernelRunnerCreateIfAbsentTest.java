@@ -41,6 +41,7 @@ final class KernelRunnerCreateIfAbsentTest {
         CompiledModel model = new CompiledModel("test", "1.0.0", "1.0.0", Map.of("Ticket", ticket));
         InMemoryConceptStore store = new InMemoryConceptStore(model);
         store.save(new ConceptRecord("Ticket", "T1", "default", Map.of("id", "T1", "ownerId", "alice")));
+        store.save(new ConceptRecord("Ticket", "T3", "default", Map.of("id", "T3", "ownerId", "bob")));
 
         FlowStepDefinition save = FlowStepDefinition.capabilityCall("save", "persistence", "save", "$input", "$saved")
                 .withConceptWrite(new FlowStepDefinition.ConceptWrite(FlowStepDefinition.ConceptWrite.CREATE, List.of(), "Ticket"))
@@ -69,6 +70,19 @@ final class KernelRunnerCreateIfAbsentTest {
         assertEquals(ExecutionStatus.OK, result.getStatus(), String.valueOf(result.getCapabilityError()));
         assertEquals(PersistenceCapabilityContract.WRITE_MODE_INSERT,
                 sent.get(0).get(PersistenceCapabilityContract.WRITE_MODE_KEY));
+    }
+
+    /**
+     * A create step without {@code ifExists} used to write over the row its id names: a person who may write that row
+     * (here its owner; in a pack, anyone holding the requester role) turned a create into an unjudged update of it.
+     */
+    @Test
+    void aPlainCreateNeverWritesOverAnExistingRow() {
+        ExecutionResult result = run(null, Map.of("id", "T3", "ownerId", "bob"), CapabilityResult.success(Map.of()));
+
+        assertEquals(ExecutionStatus.CAPABILITY_FAILED, result.getStatus(), String.valueOf(result));
+        assertEquals("CAPABILITY_CONTRACT_UNIQUE_VIOLATION", result.getCapabilityError().code());
+        assertEquals(0, sent.size(), "nothing is written over the row");
     }
 
     @Test

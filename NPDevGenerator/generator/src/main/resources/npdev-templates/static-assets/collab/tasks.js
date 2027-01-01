@@ -21,9 +21,15 @@
 
   function fmtDate(ms) { return ms ? new Date(ms).toLocaleString((window.NPDevI18n && window.NPDevI18n.tag ? window.NPDevI18n.tag() : undefined)) : ""; }
 
+  // The menu's count of waiting tasks follows what this page just read, or it stays at the number before the answer.
+  function countInMenu(body) {
+    if (shell.setTaskCount) shell.setTaskCount((body && body.count) || 0);
+  }
+
   function load() {
     shell.renderLoading(root, { message: NPDevI18n.t("shell.tasks.loading", "Loading your tasks...") });
     shell.api.get("/api/tasks").then(function (body) {
+      countInMenu(body);
       var items = (body && body.items) || [];
       root.innerHTML = "";
       if (!items.length) {
@@ -145,6 +151,9 @@
             // REG-413: the answer is accepted before the flow runs; when the flow then fails, say so instead of
             // dropping the task from the list as if all went well.
             if (result && /^(FAILED|STUCK)/.test(result.executionStatus || "")) {
+              status.setAttribute("role", "alert");
+              status.classList.add("npdev-task-status-failed");
+              shell.api.get("/api/tasks").then(countInMenu).catch(function () { /* the old count stays */ });
               status.textContent = NPDevI18n.t("shell.tasks.nextStepFailed", "Your answer was sent, but the next step failed, so the record may not have changed. Ask an administrator to check the executions screen.");
               return;
             }

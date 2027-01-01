@@ -12,6 +12,7 @@
 .npdev-task-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .npdev-task-actions { display: flex; gap: 8px; margin-top: 8px; }
 .npdev-task-status { margin-top: 8px; font-size: 13px; color: var(--np-text-muted, #6b7280); }
+.npdev-task-status-failed { color: var(--np-negative, #b91c1c); font-weight: 600; }
 
 /* PROC-4: the shell notification bell (collab/bell.js). It lives in the topbar of EVERY shell page, so
    these rules carry no .npdev-collab-page ancestor. */

@@ -287,7 +287,7 @@ class InMemoryPersistenceCapabilityAdapterTest {
     }
 
     @Test
-    void anOrdinarySaveOfAnExistingRowMergesWithoutTouchingItsVersion() {
+    void anOrdinarySaveOfAnExistingRowMergesAndMovesItsVersion() {
         InMemoryPersistenceCapabilityAdapter adapter = new InMemoryPersistenceCapabilityAdapter();
         adapter.save("Line", Map.of("id", "l-1", "sku", "SKU-A", "quantity", 2, "version", 4L));
 
@@ -296,6 +296,6 @@ class InMemoryPersistenceCapabilityAdapterTest {
         Map<?, ?> stored = (Map<?, ?>) adapter.findById("Line", "l-1");
         assertEquals("SKU-A", stored.get("sku"));
         assertEquals(8, stored.get("quantity"));
-        assertEquals(4L, stored.get("version"));
+        assertEquals(5L, stored.get("version"));
     }
 }

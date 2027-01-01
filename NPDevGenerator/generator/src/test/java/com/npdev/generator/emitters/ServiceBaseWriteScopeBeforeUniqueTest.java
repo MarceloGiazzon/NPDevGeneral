@@ -91,6 +91,16 @@ class ServiceBaseWriteScopeBeforeUniqueTest {
                 "create");
     }
 
+    /** A create that names an existing row is a duplicate (409), never a write over it; the scope check answers first. */
+    @Test
+    void aCreateWithATakenIdIsRefusedAfterTheScopeCheckAndBeforeAnyWrite() throws Exception {
+        String create = section(generate(), "private Room createFromSource(", "saveWithIntegrityMapping(e, null, null)");
+
+        int taken = create.indexOf("refuseTakenId(");
+        assertTrue(taken > create.indexOf("authorizeWriteScope("), "no taken-id refusal after the scope check:\n" + create);
+        assertTrue(taken < create.indexOf("enforceWithConceptGateway("), "the refusal must precede the write:\n" + create);
+    }
+
     @Test
     void updateChecksWriteScopeBeforeBondInvariantAndUniqueAnswers() throws Exception {
         String generated = generate();

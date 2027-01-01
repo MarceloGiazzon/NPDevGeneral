@@ -11,6 +11,7 @@ import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
+import com.npdev.kernel.concepts.FileDescriptorKey;
 import com.npdev.kernel.concepts.UserScopedExpressions;
 import com.npdev.kernel.ports.FileHandle;
 import com.npdev.kernel.ports.FileStoreContract;
@@ -283,9 +284,11 @@ public class FileUploadController {
                                     new ConceptQueryRequest(concept.getName(), context.tenantId(), holders), context)
                             .items().stream()
                             // The value as this caller sees it: a field rule that hides it hides the file too.
+                            // The descriptor's own key, never a text that merely contains it: a record of the
+                            // caller's whose name or nested property spells another file's key holds no such file.
                             .anyMatch(row -> row.data().entrySet().stream().anyMatch(entry ->
                                     entry.getKey().equalsIgnoreCase(field.getName())
-                                            && String.valueOf(entry.getValue()).contains(key)));
+                                            && FileDescriptorKey.holds(entry.getValue(), key)));
                     if (shown) {
                         return true;
                     }

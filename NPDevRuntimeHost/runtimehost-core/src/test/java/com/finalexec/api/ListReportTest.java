@@ -8,7 +8,7 @@ import com.npdev.dsl.v1.parser.JsonModelParser;
 import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.concepts.ConceptAggregateQuery;
 import com.npdev.kernel.concepts.ConceptAggregateRequest;
-import com.npdev.kernel.concepts.ConceptAggregateResult;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
 import com.npdev.kernel.concepts.ConceptQueryRequest;
@@ -30,6 +30,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -233,26 +234,26 @@ class ListReportTest {
     }
 
     /**
-     * The finding itself. {@code aggregate()} pushes the group-by down WITHOUT stripping fields the
-     * viewer may not read, so a grouped sum over a hidden field hands back a number derived from it.
-     * If this assertion ever turns red the gateway was fixed and the report may be revisited; until
-     * then the report MUST keep computing over query() rows (the two tests above).
+     * The finding itself, now closed in the gateway. {@code aggregate()} used to push the group-by down
+     * WITHOUT stripping fields the viewer may not read, so a grouped sum over a hidden field handed back a
+     * number derived from it. It now refuses a total over a field the caller is not shown on every record.
+     * The report still computes over query() rows (the two tests above), which stays correct either way.
      */
     @Test
-    void aggregateWouldLeakWhatTheQueryBasedReportDoesNot() throws Exception {
+    void aggregateOverAHiddenFieldIsRefusedAndTheQueryBasedReportDoesNotLeak() throws Exception {
         CompiledModel model = model();
         DefaultConceptGateway gateway = DefaultConceptGateway.governedBy(new InMemoryConceptStore(), model);
         seed(gateway);
         ExecutionContext carol = user("carol");
 
-        ConceptAggregateResult leaked = gateway.aggregate(new ConceptAggregateRequest("Payroll",
-                new ConceptAggregateQuery(List.of(),
-                        List.of(new ConceptAggregateQuery.GroupByField("dept", null)),
-                        List.of(new ConceptAggregateQuery.AggregateFunction("total", "sum", "salary")),
-                        List.of(), List.of(), null)), carol);
-        boolean gatewayLeaks = leaked.rows().stream().anyMatch(row -> row.toString().contains("130")
-                || row.toString().contains("240") || row.toString().contains("70.5"));
-        assertTrue(gatewayLeaks, "expected aggregate() to expose the hidden salary sum; got " + leaked.rows());
+        ConceptGatewayAccessDeniedException refused = assertThrows(ConceptGatewayAccessDeniedException.class,
+                () -> gateway.aggregate(new ConceptAggregateRequest("Payroll",
+                        new ConceptAggregateQuery(List.of(),
+                                List.of(new ConceptAggregateQuery.GroupByField("dept", null)),
+                                List.of(new ConceptAggregateQuery.AggregateFunction("total", "sum", "salary")),
+                                List.of(), List.of(), null)), carol));
+        assertFalse(refused.getMessage().contains("130") || refused.getMessage().contains("240")
+                || refused.getMessage().contains("70.5"), refused.getMessage());
 
         String reportCsv = ListReport.build(document(model, "SalaryByDept"),
                 queryAll(gateway, "Payroll", carol)).toCsv();

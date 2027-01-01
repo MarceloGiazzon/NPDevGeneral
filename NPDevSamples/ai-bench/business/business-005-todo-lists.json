@@ -1,0 +1,38 @@
+{
+  "id": "business-005",
+  "tier": "business",
+  "title": "Team to-do lists",
+  "language": "English",
+  "checks": "todo",
+  "prompt": "My team is three people and me, and I want a simple to-do list app:\n\n1. Each task has a title, a due date and whether it is done.\n2. Each person has their own list: when someone adds a task and leaves the person empty, it is theirs.\n3. Nobody can see, change or delete another person's tasks, not even by opening one directly.\n4. I am the manager: I see all tasks and I can give a task to anyone.\n\nPlease keep it simple.",
+  "behaviours": [
+    {
+      "id": "empty-person-is-me",
+      "text": "a task with the person left empty is the creator's own"
+    },
+    {
+      "id": "list-hides-others",
+      "text": "a person's list holds their own tasks and not another person's"
+    },
+    {
+      "id": "open-hides-others",
+      "text": "another person's task cannot be opened directly"
+    },
+    {
+      "id": "change-others-refused",
+      "text": "another person's task cannot be changed"
+    },
+    {
+      "id": "delete-others-refused",
+      "text": "another person's task cannot be deleted"
+    },
+    {
+      "id": "manager-sees-all",
+      "text": "the manager sees every task"
+    },
+    {
+      "id": "manager-gives-task",
+      "text": "the manager can give a task to a person, who then sees it"
+    }
+  ]
+}

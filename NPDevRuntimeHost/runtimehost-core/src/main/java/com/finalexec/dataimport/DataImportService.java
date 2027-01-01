@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finalexec.config.ModelHolder;
 import com.npdev.dsl.v1.compiled.CompiledModel;
 import com.npdev.kernel.ExecutionContext;
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptPage;
 import com.npdev.kernel.concepts.ConceptQuery;
@@ -375,9 +376,11 @@ public class DataImportService {
         List<String> failures = new ArrayList<>();
         int offset = 0;
         while (true) {
-            ConceptPage page = gateway.query(new ConceptQueryRequest(definition.concept(), context.tenantId(),
-                    new ConceptQuery(List.of(ConceptQuery.Filter.eq(definition.runField(), id)),
-                            List.of(ConceptQuery.Sort.asc("id")), offset, ConceptQuery.MAX_LIMIT)), context);
+            ConceptQuery query = new ConceptQuery(List.of(ConceptQuery.Filter.eq(definition.runField(), id)),
+                    List.of(ConceptQuery.Sort.asc("id")), offset, ConceptQuery.MAX_LIMIT);
+            // The import's own run mark, which may be a field nobody is shown.
+            ConceptPage page = AuthoredWrites.run(() ->
+                    gateway.query(new ConceptQueryRequest(definition.concept(), context.tenantId(), query), context));
             if (page.items().isEmpty()) {
                 break;
             }

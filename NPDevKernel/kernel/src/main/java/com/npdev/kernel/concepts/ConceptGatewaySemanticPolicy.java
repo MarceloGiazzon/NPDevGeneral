@@ -170,6 +170,14 @@ public interface ConceptGatewaySemanticPolicy {
         return false;
     }
 
+    /**
+     * Whether the {@code version} in this concept's stored rows is the platform's, moved on every write over the row.
+     * False where nothing says so: a {@code version} nobody declared may then be a value of the writer's own.
+     */
+    default boolean keepsRecordVersion(String conceptName) {
+        return false;
+    }
+
     /** The fields the platform computes and keeps itself (rollup targets): a writer's value for one is not the value. */
     default java.util.Set<String> platformKeptFields(String conceptName) {
         return java.util.Set.of();
@@ -273,6 +281,40 @@ public interface ConceptGatewaySemanticPolicy {
      */
     default java.util.Set<String> recordDependentReadFields(String conceptName) {
         return java.util.Set.of();
+    }
+
+    /**
+     * The sentence for a change or delete refused only because the stored record is closed (its lifecycle state is
+     * {@code terminal}); empty when that is not why.
+     */
+    default java.util.Optional<String> closedRecordRefusal(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Lower-cased names of the fields this caller is not shown on every record: a {@code sensitive} one, and one whose
+     * {@code access.read} does not admit them whatever the record holds. An answer built from many records (a total, a
+     * group, a filter, a sort) must not work on them.
+     */
+    default java.util.Set<String> fieldsNotShownOnEveryRecord(
+            String conceptName, com.npdev.kernel.ExecutionContext context) {
+        return java.util.Set.of();
+    }
+
+    /** The sentence a person reads when a total or group asks about one of those fields. */
+    default String hiddenFieldRefusal(String conceptName, String field, String locale) {
+        return field + " is not shown to you on every record, so it cannot be used to total or group records.";
+    }
+
+    /** The {@code file} fields of each concept that has one. */
+    default java.util.Map<String, java.util.List<String>> fileFields() {
+        return java.util.Map.of();
+    }
+
+    /** The sentence for a write that puts into a file field what the caller may not. */
+    default String fileRefusal(String conceptName, String field, String locale) {
+        return field + " does not take this file.";
     }
 
     /** The concept's raw {@code access.read} text, when it declares one -- what

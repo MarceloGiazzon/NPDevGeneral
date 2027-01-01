@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class FlowStepDefinition {
     public enum Type {
@@ -400,11 +401,23 @@ public final class FlowStepDefinition {
      *                                is no ConceptGateway to say what the stored row will be. Empty for an update.
      * @param invariantRefs           every invariant ref of the concept, as the REST create and update
      *                                evaluate them (REG-397), checked against the row as it will be stored
+     * @param modelState              for a create: what the model itself writes in the lifecycle status field;
+     *                                {@code null} when it writes nothing there
      */
     public record ConceptWrite(
-            String mode, List<String> requiredInvariantRefs, String conceptName, List<String> invariantRefs) {
+            String mode, List<String> requiredInvariantRefs, String conceptName, List<String> invariantRefs,
+            ModelWrittenState modelState) {
         public static final String CREATE = "create";
         public static final String UPDATE = "update";
+
+        public ConceptWrite(String mode, List<String> requiredInvariantRefs, String conceptName,
+                            List<String> invariantRefs) {
+            this(mode, requiredInvariantRefs, conceptName, invariantRefs, null);
+        }
+
+        public ConceptWrite withModelState(ModelWrittenState written) {
+            return new ConceptWrite(mode, requiredInvariantRefs, conceptName, invariantRefs, written);
+        }
 
         /** The concept written is the flow's own (FORM P3-T5c added {@code conceptName} for steps whose {@code scope} differs). */
         public ConceptWrite(String mode, List<String> requiredInvariantRefs) {
@@ -429,6 +442,48 @@ public final class FlowStepDefinition {
 
         public boolean isUpdate() {
             return UPDATE.equals(mode);
+        }
+    }
+
+    /**
+     * What the flow's own {@code map} steps put in the lifecycle status field of the row a create step writes. A record
+     * starts in a state other than the initial one only when the model decided that state; one the caller sent is judged
+     * as on a REST create, however the flow carries it to the write.
+     *
+     * @param field        the concept's status field
+     * @param literals     the literal states those steps write
+     * @param onlyLiterals every step that builds the row writes a literal there
+     */
+    public record ModelWrittenState(String field, Set<String> literals, boolean onlyLiterals) {
+        public ModelWrittenState {
+            literals = literals == null ? Set.of() : Set.copyOf(literals);
+        }
+
+        /** Whether {@code row}'s state is the model's own, given what the caller sent to start the flow. */
+        public boolean decided(Map<?, ?> row, Object callerInput) {
+            Object state = row == null ? null : row.get(field);
+            if (state == null) {
+                return false;
+            }
+            String text = String.valueOf(state);
+            // A literal is the model's even when the caller happens to send the same word; a computed value is the
+            // model's only when the caller did not send it.
+            return onlyLiterals && literals.contains(text) || !carries(callerInput, text.trim());
+        }
+
+        private static boolean carries(Object value, String text) {
+            if (value instanceof Map<?, ?> map) {
+                return map.values().stream().anyMatch(entry -> carries(entry, text));
+            }
+            if (value instanceof Iterable<?> items) {
+                for (Object item : items) {
+                    if (carries(item, text)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return value != null && String.valueOf(value).trim().equalsIgnoreCase(text);
         }
     }
 

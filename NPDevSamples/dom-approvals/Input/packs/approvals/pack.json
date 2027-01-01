@@ -2,9 +2,9 @@
   "$schema": "../../schemas/pack.schema.json",
   "dslVersion": "3.0.0",
   "pack": "approvals",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "namespace": "com.npdev.approvals",
-  "description": "Built-in NPDev approvals pack: anyone with the 'requester' role files an approval request, a person with the 'approver' role decides it from My tasks (approve or reject, with a comment), and the pack records who decided, when and why. The two roles are logical: the importing app binds them to its own role names with provides.roleBindings { \"requester\": ..., \"approver\": ... }, and composition refuses when either is unbound. A resumed flow applies the decision as the person who started it and without that person's roles, so the rules also admit the platform's trusted resume principal (role ADMIN); who filed a request is recorded on the request itself as their login (requestedBy, filled from $user.id) and is also the starter of its flow execution (My tasks shows it).",
+  "description": "Built-in NPDev approvals pack: anyone with the 'requester' role files an approval request, a person with the 'approver' role decides it from My tasks (approve or reject, with a comment), and the pack records who decided, when and why. The two roles are logical: the importing app binds them to its own role names with provides.roleBindings { \"requester\": ..., \"approver\": ... }, and composition refuses when either is unbound. Only an approver (or ADMIN) can approve, reject or expire a request. A requester can change or delete only their own request and only while it is PENDING. The two flows that apply a decision run with system rights (runAs: system), and the record of who decided is written by those flows only; who filed a request is recorded on the request itself as their login (requestedBy, filled from $user.id) and is also the starter of its flow execution (My tasks shows it).",
   "category": "other",
   "author": "NPDev",
   "concepts": [
@@ -130,18 +130,21 @@
             "from": "PENDING",
             "to": "APPROVED",
             "event": "ApprovalDecided",
-            "actionLabel": "Approve"
+            "actionLabel": "Approve",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))"
           },
           {
             "from": "PENDING",
             "to": "REJECTED",
             "event": "ApprovalDecided",
-            "actionLabel": "Reject"
+            "actionLabel": "Reject",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))"
           },
           {
             "from": "PENDING",
             "to": "EXPIRED",
-            "event": "ApprovalExpired"
+            "event": "ApprovalExpired",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))"
           }
         ]
       },
@@ -155,7 +158,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver')) || $user.roles.contains(role('requester'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver')) || $user.roles.contains(role('requester'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver')) || $user.roles.contains(role('requester')) && requestedBy == $user.id && status == 'PENDING'",
+        "delete": "$user.roles.contains('ADMIN') || $user.roles.contains(role('requester')) && requestedBy == $user.id && status == 'PENDING'"
       }
     },
     {
@@ -182,6 +186,9 @@
             "target": "ApprovalRequest",
             "displayField": "title",
             "onDelete": "cascade"
+          },
+          "access": {
+            "write": "$user.roles.contains('ADMIN')"
           }
         },
         {
@@ -194,6 +201,9 @@
           ],
           "ui": {
             "label": "Decision"
+          },
+          "access": {
+            "write": "$user.roles.contains('ADMIN')"
           }
         },
         {
@@ -203,6 +213,9 @@
           "maxLength": 120,
           "ui": {
             "label": "Decided by"
+          },
+          "access": {
+            "write": "$user.roles.contains('ADMIN')"
           }
         },
         {
@@ -212,6 +225,9 @@
           "maxLength": 1000,
           "ui": {
             "label": "Comment"
+          },
+          "access": {
+            "write": "$user.roles.contains('ADMIN')"
           }
         },
         {
@@ -221,6 +237,9 @@
           "defaultExpression": "now()",
           "ui": {
             "label": "Decided at"
+          },
+          "access": {
+            "write": "$user.roles.contains('ADMIN')"
           }
         }
       ],
@@ -234,7 +253,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('approver'))",
+        "delete": "$user.roles.contains('ADMIN')"
       }
     }
   ],
@@ -387,7 +407,8 @@
           "type": "return",
           "value": "$request"
         }
-      ]
+      ],
+      "runAs": "system"
     },
     {
       "name": "ExpireApprovalRequest",
@@ -423,7 +444,8 @@
           "type": "return",
           "value": "$request"
         }
-      ]
+      ],
+      "runAs": "system"
     }
   ],
   "queries": [

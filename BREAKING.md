@@ -6,6 +6,30 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - access and data holes closed
+
+A record in a `terminal` state is changed or deleted only by ADMIN or the platform (the update or flow run that moves it into that state still finishes its own work on it); an owned composition child with no `access` rule follows its parent's; a total or group over a field the caller is not shown is refused, and a filter or sort on it finds or orders nothing; a flow cannot create a record in a state the caller chose, and a create with a taken id answers 409; a plain `persistence.save` moves `version`; a file field takes only a file descriptor, and another record's key only from someone who reads that record; persistence errors name the concept, not the table or SQL. Build the app again.
+
+## 2027-01-01 - built-in packs approvals, helpdesk, purchasing, sales 4.0.0 and inventory 3.1.0: decided records are closed
+
+A role granted update could approve its own request, approve or confirm its own order and change it afterwards, or delete a paid, invoiced or posted record. Status transitions now have guards and the row rules close decided records. A requester no longer approves or rejects a request; a helpdesk requester changes only a NEW unassigned ticket; a buyer changes an order only while it is DRAFT or CANCELLED and no longer marks it received (a purchasingManager does); a sales rep changes an order only while it is DRAFT or CANCELLED; only ADMIN deletes a paid, invoiced or posted record. An app that imports approvals, helpdesk, purchasing or sales with `^3` moves to `^4`; no data changes.
+
+## 2027-01-01 - a gateway write moves the record version
+
+A screen save, bulk action, procedure or import over an existing row now moves `version`; a client holding the old one gets 409 `version_conflict`. `ConceptStore.save` in memory keeps the fields a save does not mention.
+
+## 2027-01-01 - only an administrator advances the promotion stage
+
+`POST /api/admin/promotion/advance` refuses anyone without ADMIN (SUPERUSER is enough below S7) at every stage; before, any signed-in person could move S1 to S6. Refused attempts are still recorded.
+
+## 2027-01-01 - browser-AI relay: new apps with personal records sign in with a password
+
+A new app whose records belong to a person (`$user.id`) signs in with username and password and imports the identity pack; NPDev adds the packs an imported pack needs and binds roles of the same name; the pack briefing shows at most 4 chosen packs, one card each.
+
+## 2027-01-01 - the AI pack catalog and a pack card's `use`
+
+`npdev ai context --with-catalog` lists the public pack catalog (`from` included), not the local l0.txt; a pack card's `use` is a model-root fragment `{"packs":[..],"provides":{..}}`.
+
 ## 2027-01-01 - leave pack 4.0.0: a person can no longer decide or change their own decided request
 
 `leave` 3.0.0 let a requester who was also granted update approve their own request and stretch an approved one. Approve and reject are now guarded (leaveApprover, hrAdmin, ADMIN), the row rule lets an employee write only a PENDING or CANCELLED request of their own, and `ApplyLeaveDecision` runs as system. An employee can no longer cancel an APPROVED request (HR does). An app that imports `leave@^3.0` moves to `^4.0`; no data changes.
@@ -32,7 +56,7 @@ An update that leaves such a field out now keeps the stored value (before, the d
 
 ## 2026-12-31 - helpdesk pack 4.0.0: a requester's create may arrive without the login
 
-`Ticket.access.write` gained `|| $user.roles.contains(role('requester')) && requesterId == null`, so a flow, a screen's save or an import that leaves `requesterId` blank is no longer refused. A requester who is also granted update or delete on `Ticket` could change a row that has no `requesterId` if they know its id. A model that requires `helpdesk` at `^3` needs `^4`.
+`Ticket.access.write` gained `|| $user.roles.contains(role('requester')) && requesterId == null`, so a flow, a screen's save or an import that leaves `requesterId` blank is no longer refused. A requester who is also granted update or delete on `Ticket` could change a row that has no `requesterId` if they know its id. A model that requires `helpdesk` at `^3` needs `^4`. (2027-01-01: the `requesterId == null` arm is gone again -- a create now fills `$user.id` before the rule is asked, so the arm only let a requester take over ownerless rows.)
 
 ## 2026-12-31 - a `$ref` path is judged the same way on every operating system
 

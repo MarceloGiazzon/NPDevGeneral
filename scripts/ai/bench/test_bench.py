@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import author  # noqa: E402
 import backends  # noqa: E402
+import business  # noqa: E402
 import compare  # noqa: E402
 import direct  # noqa: E402
 import evolve  # noqa: E402
@@ -1050,7 +1051,7 @@ class DetailLevelTests(unittest.TestCase):
     def test_lean_keeps_the_floor_a_crud_app_needs(self):
         for kept in ("## Non-negotiables", "## The minimal model", "## Gotchas", "$.concepts[]", "Golden example: golden-contact-intake"):
             self.assertIn(kept, self.lean)
-        for gone in ("## Reuse and extend", "## Totals, reports and reactions", "Golden example: golden-expense-approval"):
+        for gone in ("## Reuse and extend", "## Totals, reports and reactions", "Golden example: golden-shop"):
             self.assertNotIn(gone, self.lean)
 
     def test_an_unknown_level_is_refused(self):
@@ -1905,6 +1906,144 @@ class PackSliceArmTests(unittest.TestCase):
         patient = backends.build_provider_backends("groq", False, 5.0, resolve_key={"groq": "k"}.get,
                                                    config=aicfg.load(use_mine=False), backoff=(20, 40))
         self.assertEqual(patient._backoff, (20, 40))       # the arm's --patience, not the client's ~15 min
+
+
+class _FakeBusinessApp:
+    """An in-memory stand-in for a generated app with no business rule at all: plain records anyone may touch, or
+    (`refuse`) an app that says no to every write."""
+
+    def __init__(self, refuse=False):
+        self.refuse, self.tables, self.seq = refuse, {}, 0
+
+    def __call__(self, base_url, method, path, body, key):
+        parts = path.split("?")[0].strip("/").split("/")
+        if parts[:2] != ["api", "concepts"]:
+            return 404, None
+        table = self.tables.setdefault(parts[2], {})
+        rid = parts[3] if len(parts) > 3 else None
+        if method == "GET":
+            return (200, {"rows": list(table.values())}) if rid is None else \
+                ((200, dict(table[rid])) if rid in table else (404, None))
+        if self.refuse:
+            return 422, {"error": "no"}
+        if method == "POST":
+            self.seq += 1
+            table[str(self.seq)] = dict(body, id=str(self.seq))
+            return 201, dict(table[str(self.seq)])
+        if rid not in table:
+            return 404, None
+        if method == "DELETE":
+            del table[rid]
+            return 204, None
+        table[rid].update(body)
+        return 200, dict(table[rid])
+
+
+class BusinessTierTests(unittest.TestCase):
+    CASES = Path(__file__).resolve().parents[3] / "NPDevSamples" / "ai-bench" / "business"
+
+    def _app(self, fake):
+        f = business.Field
+        concepts = [
+            business.Concept("Product", "/api/concepts/products", [
+                f("name", required=True), f("price", "decimal"), f("stock", "integer"), f("reorderLevel", "integer")]),
+            business.Concept("Sale", "/api/concepts/sales", [f("total", "decimal")]),
+            business.Concept("SaleLine", "/api/concepts/sale_lines", [
+                f("sale", "reference", True, target="Sale"), f("product", "reference", True, target="Product"),
+                f("quantity", "integer", True), f("unitPrice", "decimal")]),
+            business.Concept("StaffMember", "/api/concepts/staff_members", [f("name", required=True), f("login")]),
+            business.Concept("Appointment", "/api/concepts/appointments", [
+                f("groomer", "reference", True, target="StaffMember"), f("startsAt", "datetime", True),
+                f("endsAt", "datetime", True)]),
+            business.Concept("LeaveRequest", "/api/concepts/leave_requests", [
+                f("employee"), f("startDate", "date", True), f("endDate", "date", True),
+                f("status", "enum", enum=["Pending", "Approved"])]),
+            business.Concept("TodoItem", "/api/concepts/todo_items", [
+                f("assignedTo"), f("title", required=True), f("done", "boolean")]),
+        ]
+        keys = {"admin": "k0", "olga": "k1", "ana": "k2", "bia": "k3"}
+        return business.App("http://fake", keys, concepts, {"roles": [{"name": "Manager"}, {"name": "Employee"}]},
+                            http=fake)
+
+    def _case(self, number):
+        return json.loads(next(self.CASES.glob(f"business-{number:03d}-*.json")).read_text(encoding="utf-8"))
+
+    def test_the_six_cases_are_complete_and_their_index_matches(self):
+        files = sorted(self.CASES.glob("business-*.json"))
+        index = json.loads((self.CASES / "index.json").read_text(encoding="utf-8"))["cases"]
+        self.assertEqual([p.name for p in files], [row["file"] for row in index])
+        self.assertEqual(len(files), 6)
+        for path, row in zip(files, index):
+            case = json.loads(path.read_text(encoding="utf-8"))
+            ids = [b["id"] for b in case["behaviours"]]
+            self.assertEqual((case["id"], case["tier"], len(ids)), (row["id"], "business", row["behaviours"]))
+            self.assertTrue(path.name.startswith(case["id"] + "-"))
+            self.assertEqual(len(ids), len(set(ids)), path.name)
+            self.assertIn(case["checks"], ("grooming", "shop", "agenda", "leave", "todo", "repair"))
+            self.assertNotRegex(case["prompt"], r"(?i)\b(npdev|dsl|json|schema|api|rest|gradle)\b")
+
+    def test_an_app_that_refuses_everything_scores_nothing(self):
+        for number in range(1, 7):
+            out = business.run_checks(self._case(number), self._app(_FakeBusinessApp(refuse=True)))
+            self.assertEqual(out["checkerErrors"], [], number)
+            self.assertEqual([b["id"] for b in out["behaviours"] if b["state"] == "pass"], [], number)
+
+    def test_plain_records_pass_no_business_rule(self):
+        out = business.run_checks(self._case(1), self._app(_FakeBusinessApp()))
+        state = {b["id"]: b["state"] for b in out["behaviours"]}
+        self.assertEqual(out["checkerErrors"], [])
+        for bid in ("sale-lowers-stock", "oversell-refused", "removed-sale-gives-stock-back", "low-list-right",
+                    "sale-total", "no-double-booking", "own-vacation-only", "own-todo-only", "empty-person-is-me",
+                    "only-manager-approves"):
+            self.assertEqual(state[bid], "fail", bid)
+        self.assertEqual(out["binding"]["line"], "SaleLine")
+        self.assertEqual(out["binding"]["product.stock"], "stock")
+        todo = business.run_checks(self._case(5), self._app(_FakeBusinessApp()))
+        passed = [b["id"] for b in todo["behaviours"] if b["state"] == "pass"]
+        self.assertEqual(passed, ["manager-sees-all"])
+
+    def test_names_are_found_in_english_and_portuguese(self):
+        self.assertEqual(business.best(["Categoria", "Produto"], business.CONCEPT_NAMES["product"]), "Produto")
+        self.assertEqual(business.best(["PedidoFerias", "Tarefa"], business.CONCEPT_NAMES["leave"]), "PedidoFerias")
+        self.assertEqual(business.best(["estoqueMinimo", "quantidadeEstoque"], business.FIELD_NAMES["stock"]),
+                         "quantidadeEstoque")
+        self.assertEqual(business.role_names({"roles": [{"name": "Atendente"}, {"name": "Gerente"}]}),
+                         ("Gerente", "Atendente"))
+        self.assertEqual(business.role_names({}), ("ADMIN", "USER"))
+
+
+class BusinessMeasureTests(unittest.TestCase):
+    """The one-command measurement: its order, and that earlier models are checked again without touching them."""
+
+    def test_measure_builds_the_new_run_and_the_earlier_models(self):
+        import run_business
+        steps = []
+        with tempfile.TemporaryDirectory() as tmp:
+            run, before = Path(tmp) / "after", Path(tmp) / "before"
+            (before / "business-001").mkdir(parents=True)
+            (before / "business-001" / "model.json").write_text("{}", encoding="utf-8")
+            (before / "business-001" / "result.json").write_text('{"passed": 8}', encoding="utf-8")
+            args = run_business.make_parser().parse_args(
+                ["measure", "--run", str(run), "--before", str(before), "--model", "m", "--case", "business-001"])
+            with mock.patch.multiple(run_business,
+                                     cmd_compose=lambda a: steps.append("compose") or 0,
+                                     cmd_ask=lambda a: steps.append("ask") or 0,
+                                     cmd_ingest=lambda a: steps.append("ingest") or 0,
+                                     cmd_check=lambda a: steps.append("check " + Path(a.run).name) or 0,
+                                     cmd_score=lambda a: steps.append(f"score {len(a.run)}") or 0):
+                self.assertEqual(run_business.cmd_measure(args), 0)
+            self.assertEqual(steps, ["compose", "ask", "ingest", "check after", "check before-models",
+                                     "score 2", "score 2"])
+            self.assertTrue((run / "before-models" / "business-001" / "model.json").exists())
+            self.assertFalse((run / "before-models" / "business-001" / "result.json").exists())
+
+    def test_a_stop_ends_the_command_before_any_build(self):
+        import run_business
+        with tempfile.TemporaryDirectory() as tmp:
+            args = run_business.make_parser().parse_args(["measure", "--run", tmp, "--model", "m"])
+            with mock.patch.multiple(run_business, cmd_compose=lambda a: 0, cmd_ask=lambda a: 4,
+                                     cmd_check=lambda a: self.fail("nothing to build after a stop")):
+                self.assertEqual(run_business.cmd_measure(args), 4)
 
 
 if __name__ == "__main__":

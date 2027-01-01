@@ -305,9 +305,10 @@ def add_arguments(ai_sub) -> None:
                                                                                  "the default, full = everything, auto = pick from "
                                                                                  "--ask-file's text.")
     context.add_argument("--ask-file", help="With --detail auto: what the user wants ('-' = stdin).")
-    context.add_argument("--with-catalog", metavar="AREA", help="Also append the catalog lines (one per reusable pack) of this area "
-                                                                "(sales, finance, people, ...; 'all' = every area), so the AI reuses "
-                                                                "a pack instead of re-modelling it. Needs scripts/pack-repo/build-ai-catalog.py run once.")
+    context.add_argument("--with-catalog", metavar="AREA", help="Also append the public pack catalog (one line per reusable pack, and "
+                                                                "the `from` to copy) of this area (sales, finance, people, ...; 'all' = "
+                                                                "every area), so the AI reuses a pack instead of re-modelling it. Needs the "
+                                                                "network once; the catalog is cached.")
     context.add_argument("--output", help="Write it to this file instead of stdout.")
     json_flag(context)
 
@@ -637,27 +638,47 @@ def run(args) -> int:
 
 
 def catalog_section(area: str) -> str:
-    """FORM P7-T3: the L0 catalog lines of one area (or all), under a heading that tells the AI what to do with them."""
-    import npdev_ai_common  # scripts/ai is on sys.path by the caller
+    """The packs an AI may import, of one area or 'all', worded for a chat AI that can read no file and call no tool.
 
-    l0_path = npdev_ai_common.build_root() / "npr-catalog" / "catalog" / "l0.txt"
-    if not l0_path.is_file():
-        raise AiConfigError(f"the pack catalog is not built yet: run python scripts/pack-repo/build-ai-catalog.py (expected at {l0_path})")
+    Read from the PUBLIC pack catalog -- the one `pack search`, `pack add --from-catalog` and `ai relay` use -- and printed
+    by the relay's own renderer. WHY (2027-01-01 external AI test): the local catalog build (l0.txt) also holds workshop
+    packs that are not public, so 15 packs nobody could fetch were announced, and its lines carry no `from` to copy."""
+    import npdev_relay_engine as engine
+
+    cli = engine._cli_module()
+    try:
+        catalog, meta = cli._load_pack_catalog(cli._pack_catalog_url(None), refresh=True)
+    except cli.CliError as exc:
+        raise AiConfigError(f"cannot read the pack catalog: {exc}") from None
+    if meta["status"] == "stale":
+        print(f"WARNING: using the CACHED pack catalog of {meta.get('fetchedAt') or 'unknown time'}: {meta.get('fetchError')}",
+              file=sys.stderr)
+    entries = [e for e in catalog.get("packs") or [] if isinstance(e, dict) and e.get("pack") and e.get("from")
+               and e["pack"] != "project-tracker-demo"]   # a demo export, not a pack to build on (as build-ai-catalog.py)
     wanted = area.strip().lower()
-    lines = [ln for ln in l0_path.read_text(encoding="utf-8").splitlines() if ln.count("|") >= 5]
-    chosen = lines if wanted == "all" else [ln for ln in lines if ln.split("|")[2].lower() == wanted]
-    if not chosen:
-        areas = sorted({ln.split("|")[2] for ln in lines})
-        raise AiConfigError(f"no pack in the catalog has the area '{area}' (areas: {', '.join(areas)}, or 'all')")
-    return ("\n\n## Pack catalog (" + wanted + ")\n"
-            "Reuse a catalog pack instead of re-modelling what it already covers. One line per pack: "
-            "id|kind|area|trust|need|requires (trust: draft < verified < certified). To use one, add it to the model's `packs[]`; "
-            "its card (what it provides, the exact line to consume it, its main limit) is the file catalog/cards/<id>.json "
-            "or the MCP tool npdev_pack_card.\n"
-            "First match every part of the request to a catalog line; for each match put that pack in `packs[]` (copy the `from` "
-            "exactly) and do NOT re-declare its concepts - reference them as `<packId>::<Concept>`. Model inline only what no line "
-            "covers. Copy the card's `use` line whole and bind EVERY role in its `provides.roleBindings` to one of your roles.\n\n"
-            + "\n".join(chosen) + "\n")
+    chosen = entries
+    if wanted != "all":
+        areas = _pack_areas(entries)
+        chosen = [e for e in entries if areas[str(e["pack"])] == wanted]
+        if not chosen:
+            raise AiConfigError(f"no pack in the catalog has the area '{area}' "
+                                f"(areas: {', '.join(sorted(set(areas.values())))}, or 'all')")
+        chosen = engine.with_needs(chosen, entries)   # a listed pack must come with what it cannot be imported without
+    section = engine.pack_catalog_text(dict(catalog, packs=chosen))
+    if not section:
+        raise AiConfigError("the pack catalog lists no pack")
+    return "\n\n" + section.replace("## Pack catalog", f"## Pack catalog ({wanted})", 1)
+
+
+def _pack_areas(entries: list[dict]) -> dict[str, str]:
+    """pack id -> the area `--with-catalog` filters by: the roadmap's, else the category the catalog entry carries."""
+    path = Path(__file__).resolve().parents[1] / "NPDevContract" / "pack-catalog" / "pack-roadmap.json"
+    try:
+        roadmap = {p["id"]: p.get("area") for p in json.loads(path.read_text(encoding="utf-8")).get("packs", [])
+                   if isinstance(p, dict) and "id" in p}
+    except (OSError, ValueError):
+        roadmap = {}
+    return {str(e["pack"]): str(roadmap.get(e["pack"]) or e.get("category") or "other").lower() for e in entries}
 
 
 DETAIL_SIGNALS_PATH = Path(__file__).resolve().parent / "ai-detail-signals.json"
@@ -737,7 +758,7 @@ def _run_context(args) -> int:
         except OSError as exc:
             raise AiConfigError(f"cannot write {target} ({type(exc).__name__})") from None
         return _answer(args, {**payload, "file": str(target.resolve())},
-                       f"wrote the {variant} authoring context ({manifest['bytes']} bytes) to {target}")
+                       f"wrote the {variant} authoring context ({payload['bytes']} bytes) to {target}")
     if args.json:
         return _answer(args, {**payload, "markdown": bundle}, "")
     # A Windows console's code page cannot encode every character of the bundle; send UTF-8 bytes.

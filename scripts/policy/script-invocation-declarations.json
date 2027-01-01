@@ -50,6 +50,13 @@
     "scripts/ai/bench/author.py": {
       "invocation": "orchestrated"
     },
+    "scripts/ai/bench/business.py": {
+      "invocation": "orchestrated"
+    },
+    "scripts/ai/bench/run_business.py": {
+      "invocation": "manual-runbook",
+      "documentedIn": "docs/AI_PROVIDERS.md"
+    },
     "scripts/ai/bench/backends.py": {
       "invocation": "orchestrated"
     },

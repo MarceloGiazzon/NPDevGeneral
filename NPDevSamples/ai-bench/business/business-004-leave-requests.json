@@ -1,0 +1,38 @@
+{
+  "id": "business-004",
+  "tier": "business",
+  "title": "Vacation requests",
+  "language": "Portuguese (Brazil)",
+  "checks": "leave",
+  "prompt": "Somos uma empresa pequena e quero controlar os pedidos de férias num aplicativo simples:\n\n1. Cada funcionário faz o próprio pedido, com a data de início e a data de fim. Se deixar a pessoa em branco, o pedido é dele.\n2. Um funcionário vê e muda somente os próprios pedidos.\n3. Só eu, a gerência, aprovo ou recuso, e ninguém aprova o próprio pedido.\n4. Depois de aprovado ou recusado, o funcionário não consegue mais mudar o pedido.\n5. A data final não pode ser antes da data inicial.\n\nEu vejo tudo. Por favor, mantenha simples.",
+  "behaviours": [
+    {
+      "id": "empty-person-is-me",
+      "text": "a request with the person left empty is the creator's own"
+    },
+    {
+      "id": "own-requests-only",
+      "text": "an employee sees their own requests and not another employee's"
+    },
+    {
+      "id": "others-requests-locked",
+      "text": "an employee cannot change another employee's request"
+    },
+    {
+      "id": "only-manager-approves",
+      "text": "an employee cannot approve their own request and the manager can approve it"
+    },
+    {
+      "id": "no-self-approval",
+      "text": "the manager cannot approve the manager's own request"
+    },
+    {
+      "id": "locked-after-decision",
+      "text": "an employee cannot change a request after it was approved"
+    },
+    {
+      "id": "end-before-start-refused",
+      "text": "a request that ends before it starts is refused"
+    }
+  ]
+}

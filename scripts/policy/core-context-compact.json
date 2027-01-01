@@ -8,6 +8,11 @@
     "Test the rules",
     "Reuse and extend"
   ],
+  "goldenSamples": [
+    "golden-contact-intake",
+    "golden-shop",
+    "simple-workorder-workflow"
+  ],
   "valueReferencePathPrefixes": [
     "$.concepts[]",
     "$.events[]",
@@ -38,6 +43,7 @@
       "Writing a pack",
       "The loop",
       "Test the rules",
+      "What a business app",
       "Which block do I use?",
       "Totals, reports and reactions",
       "Use a published pack",

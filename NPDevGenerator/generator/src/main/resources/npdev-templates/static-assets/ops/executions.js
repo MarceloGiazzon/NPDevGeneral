@@ -121,15 +121,20 @@
     });
   }
 
-  tenantInput.value = readTenant() || "default";
+  tenantInput.value = readTenant();
   loadButton.addEventListener("click", load);
   tenantInput.addEventListener("keydown", function (event) { if (event.key === "Enter") load(); });
-  // The first load waits for the shell: it hands the language catalogue to NPDevI18n before ready() resolves.
-  function firstLoad() { window.NPDevShell.api.ready().then(load); }
-  if (readTenant()) {
-    // Opened at #analytics (the menu's link for an ADMIN) this tab is hidden: its list loads when someone chooses
-    // the tab, so nobody sent to Analytics runs into the refusal of a list only the Super User may read.
-    if (window.location.hash === "#analytics") document.getElementById("tabAttention").addEventListener("click", firstLoad, { once: true });
-    else firstLoad();
+  // The first load waits for the shell: it hands the language catalogue to NPDevI18n before ready() resolves, and
+  // says which tenant the person is in. That is where their failed executions are, so a first visit lists them instead
+  // of an empty table (which reads as "nothing failed").
+  function firstLoad() {
+    window.NPDevShell.api.ready().then(function (user) {
+      if (!tenantInput.value) tenantInput.value = (user && user.tenantId) || "default";
+      load();
+    });
   }
+  // Opened at #analytics (the menu's link for an ADMIN) this tab is hidden: its list loads when someone chooses
+  // the tab, so nobody sent to Analytics runs into the refusal of a list only the Super User may read.
+  if (window.location.hash === "#analytics") document.getElementById("tabAttention").addEventListener("click", firstLoad, { once: true });
+  else firstLoad();
 })();

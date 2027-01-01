@@ -103,6 +103,29 @@ class CreateTests(ApplyCase):
         self.assertFalse(second["ok"])
         self.assertEqual(second["error"], "already-applied")
 
+    def test_a_later_answer_never_overwrites_the_one_that_was_applied(self):
+        # 2027-01-01 external AI test: the third answer was filed as round 2 again, over the files the app was made from
+        code = engine.start(intent="create", ask="A shop", new_app_name="kept")["code"]
+        engine.ingest(code, answer(code, 1, json.loads(SEED_MODEL), manifest()), source="paste")
+        self.assertTrue(apply_mod.apply_round(sessions.load(code), None, [], parent_dir=str(self.dir / "apps"))["ok"])
+        first = sessions.round_dir(code, 1)
+        names = ["answer-raw.txt", "result.json", "files/model.json", "files/npdev-submission.json"]
+        kept = {name: (first / name).read_bytes() for name in names}
+        model = json.loads(SEED_MODEL)
+        model["namespace"] = "my.later"
+        later = engine.ingest(code, answer(code, 2, model, manifest()), source="paste")
+        self.assertEqual(later["outcome"], "READY")
+        self.assertNotIn("round-ahead", [f["code"] for f in later["findings"]])
+        self.assertEqual({name: (first / name).read_bytes() for name in names}, kept)
+        session = sessions.load(code)
+        self.assertEqual([r["round"] for r in session["rounds"]], [1, 2])
+        self.assertTrue(session["rounds"][0]["appliedAt"])
+        self.assertIsNone(session["rounds"][1].get("appliedAt"))
+        self.assertIn("my.later", (sessions.round_dir(code, 2) / "files" / "model.json").read_text(encoding="utf-8"))
+        with self.assertRaises(sessions.RelaySessionError):   # the store itself refuses to write over an applied answer
+            sessions.record_answer(session, 1, "anything", {"outcome": "READY", "files": []}, "paste")
+        self.assertEqual({name: (first / name).read_bytes() for name in names}, kept)
+
     def test_a_create_without_a_place_to_go_writes_nothing(self):
         code = engine.start(intent="create", ask="A shop", new_app_name="nowhere")["code"]
         engine.ingest(code, answer(code, 1, json.loads(SEED_MODEL), manifest()), source="paste")

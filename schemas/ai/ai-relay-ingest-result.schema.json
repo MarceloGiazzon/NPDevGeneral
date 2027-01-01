@@ -33,7 +33,7 @@
         "additionalProperties": false,
         "properties": {
           "path": { "type": "string" },
-          "status": { "enum": ["allowed", "quarantine", "denied"] },
+          "status": { "enum": ["allowed", "quarantine", "denied", "generated"] },
           "reason": { "type": ["string", "null"], "description": "null when allowed; e.g. code, html-has-script, config-file-denied, path-traversal, absolute-path, later-phase, not-in-allowlist, executable, protected-directory, manager-owned-file" },
           "kind": { "enum": ["json", "text"] },
           "labelSource": { "enum": ["info-string", "file-marker", "heading", null] },

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import npdev_relay_authoring as authoring
+from npdev_relay_complete import IDENTITY_FILE
 
 # themes: checked first by npdev_relay_themes (T4.3a); web pages, pages.json and menu.json: checked first by
 # npdev_relay_pages (T4.3b); seeds/*.json: checked first by npdev_relay_seeds
@@ -73,8 +74,8 @@ def answer_files(result: dict) -> tuple[dict, list]:
     unsupported: list = []
     for item in (result or {}).get("files") or []:
         path = item.get("path")
-        if path == LOCK_FILE and item.get("status") == "generated" and isinstance(item.get("content"), str):
-            supported[path] = item["content"]  # NPDev's own resolution of the answer's packs, never the AI's file
+        if path in (LOCK_FILE, IDENTITY_FILE) and item.get("status") == "generated" and isinstance(item.get("content"), str):
+            supported[path] = item["content"]  # NPDev's own (the packs' resolution, the identity pack), never the AI's file
             continue
         if item.get("status") != "allowed" or not isinstance(path, str) or not isinstance(item.get("content"), str):
             continue

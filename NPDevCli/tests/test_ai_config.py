@@ -401,45 +401,74 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("markdown", written)
         self.assertEqual(target.read_bytes().decode("utf-8"), compact["markdown"])
 
-    def _catalog(self, root: Path) -> None:
-        catalog = root / "npr-catalog" / "catalog"
-        catalog.mkdir(parents=True)
-        (catalog / "l0.txt").write_text(
+    def _catalog(self, root: Path) -> dict:
+        """The public pack index, beside a local catalog build that also holds a pack that is NOT public (`leads`)."""
+        local = root / "npr-catalog" / "catalog"
+        local.mkdir(parents=True, exist_ok=True)
+        (local / "l0.txt").write_text(
             "leads|module|sales|draft|Capture prospects|requires:contacts\n"
-            "quotes|module|sales|verified|Offer prices|requires:leads\n"
+            "sales|module|sales|verified|Sell|requires:contacts\n"
             "pix-key|data-type|finance|verified|Validate Pix keys|requires:\n", encoding="utf-8")
+        repo = "https://github.com/MarceloGiazzon/NPR.git"
 
-    def test_context_with_catalog_appends_only_that_areas_lines(self):
-        build = self.path.parent / "build"
-        self._catalog(build)
-        with mock.patch.dict(os.environ, {"NPDEV_BUILD_ROOT": str(build)}):
+        def pack(name, **extra):
+            return {"pack": name, "version": "1.0.0", "description": f"The {name} pack",
+                    "from": f"git+{repo}//packs/{name}@{name}-1.0.0", **extra}
+
+        index = root / "catalog-index.json"
+        index.write_text(json.dumps({"repository": repo, "packs": [
+            pack("contacts"), pack("sales", needs=["contacts"]), pack("pix-key")]}), encoding="utf-8")
+        return {"NPDEV_BUILD_ROOT": str(root), "NPDEV_PACK_CATALOG_URL": index.as_uri(),
+                "NPDEV_PACK_CATALOG_CACHE": str(root / "catalog-cache.json")}
+
+    def test_context_with_catalog_announces_only_public_packs_and_carries_their_from(self):
+        env = self._catalog(self.path.parent / "build")
+        with mock.patch.dict(os.environ, env):
             _, plain = self.ai("context")
+            code, withcat = self.ai("context", "--with-catalog", "all")
+        self.assertEqual(code, 0, withcat)
+        self.assertEqual(withcat["catalogArea"], "all")
+        self.assertTrue(withcat["markdown"].startswith(plain["markdown"]))
+        added = withcat["markdown"][len(plain["markdown"]):]
+        self.assertIn("## Pack catalog (all)", added)
+        for public in ("contacts", "sales", "pix-key"):
+            self.assertIn(f"- {public} 1.0.0", added)
+        self.assertNotIn("leads", added)   # only in the local build: nobody who pastes this could fetch it
+        self.assertIn('{"from": "git+https://github.com/MarceloGiazzon/NPR.git//packs/<id>@<id>-<version>"}', added)
+        self.assertNotIn("catalog/cards", added)   # a chat AI can read no file and call no tool
+        self.assertEqual(len(withcat["markdown"].encode("utf-8")), withcat["bytes"])
+
+    def test_context_written_to_a_file_says_the_size_of_the_whole_file(self):
+        env = self._catalog(self.path.parent / "build-size")
+        target = self.path.parent / "with-catalog.txt"
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            code = npdev_ai.run(self.parser.parse_args(["ai", "context", "--with-catalog", "all", "--output", str(target)]))
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn(f"({target.stat().st_size} bytes)", out.getvalue())
+
+    def test_context_with_catalog_of_one_area_also_lists_what_those_packs_need(self):
+        env = self._catalog(self.path.parent / "build-area")
+        with mock.patch.dict(os.environ, env):
             code, withcat = self.ai("context", "--with-catalog", "Sales")
         self.assertEqual(code, 0, withcat)
         self.assertEqual(withcat["catalogArea"], "sales")
-        self.assertTrue(withcat["markdown"].startswith(plain["markdown"]))
-        added = withcat["markdown"][len(plain["markdown"]):]
-        self.assertIn("## Pack catalog (sales)", added)
-        self.assertIn("leads|module|sales|draft", added)
-        self.assertIn("quotes|module|sales|verified", added)
-        self.assertNotIn("pix-key", added)
-        self.assertEqual(len(withcat["markdown"].encode("utf-8")), withcat["bytes"])
-        with mock.patch.dict(os.environ, {"NPDEV_BUILD_ROOT": str(build)}):
-            _, everything = self.ai("context", "--with-catalog", "all")
-        self.assertIn("pix-key", everything["markdown"])
+        self.assertIn("## Pack catalog (sales)", withcat["markdown"])
+        self.assertIn("- sales 1.0.0", withcat["markdown"])
+        self.assertIn("- contacts 1.0.0", withcat["markdown"])   # area people, but sales cannot be imported without it
+        self.assertNotIn("- pix-key", withcat["markdown"])
 
     def test_context_with_catalog_fails_clearly_without_a_catalog_or_for_an_unknown_area(self):
-        build = self.path.parent / "build-empty"
-        build.mkdir()
-        with mock.patch.dict(os.environ, {"NPDEV_BUILD_ROOT": str(build)}):
+        env = self._catalog(self.path.parent / "build-empty")
+        nothing = dict(env, NPDEV_PACK_CATALOG_URL=(self.path.parent / "no-such-index.json").as_uri())
+        with mock.patch.dict(os.environ, nothing):
             code, missing = self.ai("context", "--with-catalog", "sales")
         self.assertNotEqual(code, 0)
-        self.assertIn("build-ai-catalog.py", json.dumps(missing))
-        self._catalog(build)
-        with mock.patch.dict(os.environ, {"NPDEV_BUILD_ROOT": str(build)}):
+        self.assertIn("pack catalog", json.dumps(missing))
+        with mock.patch.dict(os.environ, env):
             code, unknown = self.ai("context", "--with-catalog", "zoology")
         self.assertNotEqual(code, 0)
-        self.assertIn("areas: finance, sales", json.dumps(unknown))
+        self.assertIn("areas: finance, people, sales", json.dumps(unknown))
 
     def test_providers_listing_shows_the_overridden_field(self):
         self.ai("providers", "set", "gemini", "--base-url", "https://proxy.example/v1")

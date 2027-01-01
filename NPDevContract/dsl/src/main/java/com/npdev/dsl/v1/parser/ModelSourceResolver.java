@@ -35,6 +35,9 @@ import java.util.regex.Pattern;
 public final class ModelSourceResolver {
     public static final int DEFAULT_MAX_INCLUDE_DEPTH = 32;
     public static final int DEFAULT_MAX_INCLUDED_FILES = 512;
+    /** An outside AI copied a pack card's `provides` into the packs[] entry: name the mistake, for `$ref` and `from`. */
+    static final String MISPLACED_PROVIDES = "'provides' is a key of the model itself, not of a packs[] entry: move it "
+            + "next to 'packs' (merged into the model's 'provides' if there is one)";
 
     private static final JsonSchemaResourceValidator PACK_SCHEMA_VALIDATOR =
             new JsonSchemaResourceValidator("/schema/pack.schema.json");
@@ -2215,6 +2218,10 @@ public final class ModelSourceResolver {
                 // malformed, same as any other stray key would.
                 boolean isContextDeclaration = path.matches("^\\$/modules/\\d+$");
                 boolean isPackDeclaration = path.matches("^\\$/packs/\\d+$");
+                if (isPackDeclaration && node.has("provides")) {
+                    throwUnchecked(new IOException("Malformed model include at " + sourceFile + " " + path + ": "
+                            + MISPLACED_PROVIDES));
+                }
                 boolean onlyRefAndOptionalAlias = node.size() == 1
                         || (node.size() == 2 && node.has("as"))
                         || (isContextDeclaration && node.size() == 2 && node.has("name"))

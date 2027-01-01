@@ -215,9 +215,9 @@ public final class PostgresPersistenceCapabilityAdapter
             }
             if (creating) {
                 applyCreateDefaults(concept, runtimeRecord, flowActor);
-            } else if (updateOnly) {
-                // REG-263: a modified row moves to the next version, as the REST PUT does. Only when
-                // the caller did not name a version itself and the table keeps one.
+            } else {
+                // REG-263: a written-over row moves to the next version, whatever the write mode, so a form opened
+                // before the write is refused instead of undoing it.
                 bumpVersion(connection, table, tableColumns, idColumn, id, runtimeRecord);
             }
             applyFieldRules(concept, runtimeRecord);
@@ -233,6 +233,12 @@ public final class PostgresPersistenceCapabilityAdapter
             // The same for the id: the row written is the row the ownership check looked at, not another one named by a
             // second spelling ("ID") in the payload.
             sqlRecord.put(idColumn, id);
+            // A write over a row moves its row_version, as every ConceptStore write does (the in-memory adapter goes
+            // through one): a save holding the version read before this write is then refused instead of undoing it.
+            if (!creating && tableColumns.hasColumn(ROW_VERSION_COLUMN)) {
+                sqlRecord.put(tableColumns.columnName(ROW_VERSION_COLUMN),
+                        nextRowVersion(connection, table, tableColumns, idColumn, id));
+            }
 
             List<String> columns = new ArrayList<>(sqlRecord.keySet());
             ensureColumnFirst(columns, idColumn);
@@ -266,8 +272,8 @@ public final class PostgresPersistenceCapabilityAdapter
                 // REG-306: a duplicate answers 409 through the generated service's requireFlowSucceeded,
                 // which matches the failure text on "unique constraint"; H2's own wording matched nothing,
                 // so a flow write's duplicate answered 500. Name it here, whatever the engine says.
-                throw new IllegalArgumentException(
-                        "Unique constraint violated persisting table " + table + ": " + e.getMessage(), e);
+                throw new IllegalArgumentException(logged(table, e,
+                        "Unique constraint violated persisting " + concept + ": another record holds that value"), e);
             }
             if (isIntegrityConstraintViolation(e)) {
                 // SQLState class 23 = integrity constraint violation (foreign key / unique / not null
@@ -275,23 +281,45 @@ public final class PostgresPersistenceCapabilityAdapter
                 // capability failure as a CONTRACT violation (a bad/missing reference supplied by the
                 // caller) instead of a generic system_exception. The DB still rejects the write — this
                 // only sharpens the error code reported to the caller (e.g. a bond to a missing row).
-                throw new IllegalArgumentException(
-                        "Referential/constraint violation persisting table " + table + ": " + e.getMessage(), e);
+                throw new IllegalArgumentException(logged(table, e, "Referential/constraint violation persisting "
+                        + concept + ": a value names no record, or a required value is missing"), e);
             }
-            throw new IllegalStateException("Postgres persistence save failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence save failed for " + concept), e);
         }
     }
 
+    private static final java.util.logging.Logger LOG =
+            java.util.logging.Logger.getLogger(PostgresPersistenceCapabilityAdapter.class.getName());
+
+    /** The database's own words (table, statement) go to the server log; {@code answer} is what the caller reads. */
+    private static String logged(String table, SQLException failure, String answer) {
+        LOG.log(java.util.logging.Level.WARNING, answer + " (table " + table + ")", failure);
+        return answer;
+    }
+
     private static final String VERSION_FIELD = "version";
+    private static final String ROW_VERSION_COLUMN = "row_version";
+
+    private long nextRowVersion(Connection connection, String table, TableColumns tableColumns, String idColumn,
+                                Object id) throws SQLException {
+        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+                "SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, tableColumns.columnName(ROW_VERSION_COLUMN));
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs != null && rs.next() && rs.getObject(1) instanceof Number stored ? stored.longValue() + 1 : 0L;
+            }
+        }
+    }
 
     /**
-     * REG-263: an updateConcept step changes the row, so its {@code version} moves to the next value
-     * the way the REST PUT's does. Leaves the record alone when the caller already named a version, or
-     * the table keeps none, or the stored value is not a number.
+     * REG-263: a write over a row changes it, so its {@code version} moves to the next value the way the REST PUT's
+     * does. A higher version the caller named is kept; one read before never moves the row back. Leaves the record
+     * alone when the table keeps no version, or the stored value is not a number.
      */
     private void bumpVersion(Connection connection, String table, TableColumns tableColumns, String idColumn,
                              Object id, Map<String, Object> runtimeRecord) throws SQLException {
-        if (runtimeRecord.containsKey(VERSION_FIELD) || !tableColumns.hasColumn(VERSION_FIELD)) {
+        if (!tableColumns.hasColumn(VERSION_FIELD)) {
             return;
         }
         String versionColumn = tableColumns.columnName(VERSION_FIELD);
@@ -305,7 +333,8 @@ public final class PostgresPersistenceCapabilityAdapter
                 }
                 Object stored = rs.getObject(1);
                 long current = stored instanceof Number number ? number.longValue() : 0L;
-                if (stored == null || stored instanceof Number) {
+                if ((stored == null || stored instanceof Number)
+                        && !(runtimeRecord.get(VERSION_FIELD) instanceof Number named && named.longValue() > current)) {
                     runtimeRecord.put(VERSION_FIELD, current + 1);
                 }
             }
@@ -608,7 +637,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
 
         } catch (SQLException e) {
-            throw new IllegalStateException("Postgres persistence findById failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence findById failed for " + concept), e);
         }
     }
 
@@ -655,7 +684,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
 
         } catch (SQLException e) {
-            throw new IllegalStateException("Postgres persistence query failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence query failed for " + concept), e);
         }
     }
 
@@ -707,7 +736,7 @@ public final class PostgresPersistenceCapabilityAdapter
                 }
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("Postgres persistence delete failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence delete failed for " + concept), e);
         }
     }
 
@@ -725,7 +754,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
 
         } catch (SQLException e) {
-            throw new IllegalStateException("Postgres persistence delete failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence delete failed for " + concept), e);
         }
     }
 
@@ -753,7 +782,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
 
         } catch (SQLException e) {
-            throw new IllegalStateException("Postgres persistence exists failed for table " + table + ": " + e.getMessage(), e);
+            throw new IllegalStateException(logged(table, e, "Persistence exists failed for " + concept), e);
         }
     }
 
@@ -822,7 +851,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
         } catch (SQLException e) {
             throw new IllegalStateException(
-                    "Postgres persistence findById failed for table " + table + ": " + e.getMessage(), e);
+                    logged(table, e, "Persistence findById failed for " + concept), e);
         }
     }
 
@@ -864,7 +893,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
         } catch (SQLException e) {
             throw new IllegalStateException(
-                    "Postgres persistence delete failed for table " + table + ": " + e.getMessage(), e);
+                    logged(table, e, "Persistence delete failed for " + concept), e);
         }
     }
 
@@ -894,7 +923,7 @@ public final class PostgresPersistenceCapabilityAdapter
             }
         } catch (SQLException e) {
             throw new IllegalStateException(
-                    "Postgres persistence exists failed for table " + table + ": " + e.getMessage(), e);
+                    logged(table, e, "Persistence exists failed for " + concept), e);
         }
     }
 
@@ -935,7 +964,7 @@ public final class PostgresPersistenceCapabilityAdapter
             scoped.keySet().removeIf(name -> tenantColumn.equals(resolveColumn(table, name, tableColumns)));
         } catch (SQLException e) {
             throw new IllegalStateException(
-                    "Postgres persistence query failed for table " + table + ": " + e.getMessage(), e);
+                    logged(table, e, "Persistence query failed for " + concept), e);
         }
         scoped.put(TENANT_COLUMN, tenantId);
         return scoped;

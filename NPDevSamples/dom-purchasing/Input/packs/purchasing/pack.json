@@ -2,9 +2,9 @@
   "$schema": "../../schemas/pack.schema.json",
   "dslVersion": "3.0.0",
   "pack": "purchasing",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "namespace": "com.npdev.purchasing",
-  "description": "NPDev purchasing pack: suppliers, a purchasable-item list, purchase orders with lines, and supplier bills. It keeps only what buying needs: who the supplier is lives in the contacts pack (contacts::Organization) and what is bought lives in the products pack (products::Product); a Supplier is the buying data about an organization (code, payment terms) and a purchase item is the standard cost of a product, each a satellite pointing back to it. A person with the 'buyer' role drafts purchase orders and adds lines; 'purchasingManager' also approves orders, maintains suppliers and the item list and may do anything a payables clerk can; 'payables' records supplier bills and their payment. An order is DRAFT, then APPROVED, then RECEIVED (or CANCELLED); a bill is OPEN, then PAID (or VOID). Order totals and the amount owed per supplier are derived by queries, never typed in. The three roles are logical: the importing app binds them with provides.roleBindings { \"buyer\": ..., \"purchasingManager\": ..., \"payables\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-purchasing sample). Numeric bounds are declared as invariants (enforced today) beside field min, because field.min/max are not yet enforced by the platform (REG-255).",
+  "description": "NPDev purchasing pack: suppliers, a purchasable-item list, purchase orders with lines, and supplier bills. It keeps only what buying needs: who the supplier is lives in the contacts pack (contacts::Organization) and what is bought lives in the products pack (products::Product); a Supplier is the buying data about an organization (code, payment terms) and a purchase item is the standard cost of a product, each a satellite pointing back to it. A person with the 'buyer' role drafts purchase orders and adds lines; 'purchasingManager' also approves orders, maintains suppliers and the item list and may do anything a payables clerk can; 'payables' records supplier bills and their payment. An order is DRAFT, then APPROVED, then RECEIVED (or CANCELLED); a bill is OPEN, then PAID (or VOID). Only 'purchasingManager' (or ADMIN) approves an order, marks it received or cancels an approved one. A buyer changes an order and its lines only while it is DRAFT, and a paid or void bill cannot be deleted. Order totals and the amount owed per supplier are derived by queries, never typed in. The three roles are logical: the importing app binds them with provides.roleBindings { \"buyer\": ..., \"purchasingManager\": ..., \"payables\": ... } (composition refuses when one is unbound) and grants them read/create/update on the pack's concepts in its own roles[] (see the dom-purchasing sample). Numeric bounds are declared as invariants (enforced today) beside field min, because field.min/max are not yet enforced by the platform (REG-255).",
   "category": "other",
   "author": "NPDev",
   "packs": [
@@ -18,7 +18,7 @@
     }
   ],
   "metadata": {
-    "summary": "Buys from suppliers. A buyer drafts a purchase order, line by line, from a list of purchasable items; a manager approves it, and it is marked received when the goods arrive. A supplier bill records how much is owed and when, and is later marked paid. Order totals and what is still owed to each supplier are always calculated from the lines and bills, never typed in.",
+    "summary": "Buys from suppliers. A buyer drafts a purchase order, line by line, from a list of purchasable items; a manager approves it and marks it received when the goods arrive. A supplier bill records how much is owed and when, and is later marked paid. Order totals and what is still owed to each supplier are always calculated from the lines and bills, never typed in.",
     "reviewNotes": [
       "No tax and no discounts: a line total is quantity times unit cost. Say which taxes and supplier discounts apply, and whether costs include tax.",
       "Approval has no limit: a buyer-drafted order of any value can be approved by a manager. Say whether approval thresholds exist and who approves above them.",
@@ -268,7 +268,8 @@
             "from": "DRAFT",
             "to": "APPROVED",
             "event": "PurchaseOrderApproved",
-            "actionLabel": "Approve"
+            "actionLabel": "Approve",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager'))"
           },
           {
             "from": "DRAFT",
@@ -280,13 +281,15 @@
             "from": "APPROVED",
             "to": "RECEIVED",
             "event": "PurchaseOrderReceived",
-            "actionLabel": "Mark received"
+            "actionLabel": "Mark received",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager'))"
           },
           {
             "from": "APPROVED",
             "to": "CANCELLED",
             "event": "PurchaseOrderCancelled",
-            "actionLabel": "Cancel"
+            "actionLabel": "Cancel",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager'))"
           }
         ]
       },
@@ -301,7 +304,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer')) || $user.roles.contains(role('payables'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer')) && (status == 'DRAFT' || status == 'CANCELLED')",
+        "delete": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) && (status == 'DRAFT' || status == 'CANCELLED') || $user.roles.contains(role('buyer')) && status == 'DRAFT'"
       }
     },
     {
@@ -399,7 +403,7 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer')) || $user.roles.contains(role('payables'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer')) && parentField('orderId', 'status') == 'DRAFT'"
       }
     },
     {
@@ -544,7 +548,8 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer')) || $user.roles.contains(role('payables'))",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('payables'))"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('payables'))",
+        "delete": "$user.roles.contains('ADMIN') || ($user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('payables'))) && status == 'OPEN'"
       }
     }
   ],

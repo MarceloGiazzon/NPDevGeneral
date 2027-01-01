@@ -596,6 +596,24 @@ concept node of `generated-ui-manifest.json`.
   transition that declares `requiredPayload` opens the edit form pre-set to the target instead. The
   board loads at most 100 rows (the CRUD controller's `MAX_PAGE_SIZE`) and shows "Showing N of M" when
   the filter matches more; it does not page inside columns.
+- **Status choices.** For a lifecycle status the edit form, the board and "Set field" offer the stored state and
+  the states a declared transition reaches from it. A transition whose guard asks only for roles
+  (`$user.roles.contains('X')`, joined by `||`) is offered only to who holds one of them; any other guard is
+  offered and the server decides. A view that loads its own rows declares `ownWindow: true` and gets no pager.
+- **Menu outside the business UI.** A shell page that is not the business UI shows Home and the entries the
+  business UI last drew for this account and language (`localStorage` `npdev.offline.v1:nav:<tenant>|<actor>`,
+  wiped at sign-out); before that, Home alone.
+- **Ready lists (manifest `concept.readyLists`).** Every plain query of a concept that runs with no required
+  parameter (not aggregate, not one the shell runs itself) is offered on the concept's list screen as a choice
+  beside the search box: `{query, label, rolesNeeded?}`, built by `ReadyLists`. While one is chosen, search, column
+  filters, sorting and the other views are off, and rows come from `GET /api/queries/{name}`, which still decides
+  every time. A list that filters or sorts on a field whose read rule asks only for roles carries `rolesNeeded`
+  (the person must hold one role of every group); a field with any other read rule, or a sensitive field, keeps the
+  list out.
+- **Write-ruled fields (manifest field `accessWriteRoles`).** When a field's `access.write` asks only for roles,
+  the manifest lists them and the screens lock the field for whoever holds none of them; a rule about the record
+  itself is left to the server and the field stays open. A field the screen refuses is not sent on save.
+  `accessWriteScoped` still says that the field has a write rule.
 
 - **Calendar (`views/calendar.js`).** Appears (concept `views` gains `"calendar"`) for any concept with at
   least one visible `date` or `datetime` field. A Monday-first 6x7 month grid with prev / Today / next;

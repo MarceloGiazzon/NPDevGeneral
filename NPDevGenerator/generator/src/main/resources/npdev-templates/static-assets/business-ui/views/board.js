@@ -29,15 +29,16 @@
     return groups;
   }
 
-  // Pure: list of { to, label, requires, guarded } a card in column `from` may move to.
-  function allowedTargets(board, from) {
+  // Pure: list of { to, label, requires, guarded } a card in column `from` may move to. `mayTake` (the app's role check)
+  // drops the moves this person's roles never allow.
+  function allowedTargets(board, from, mayTake) {
     if (!board.restricted) {
       return (board.columns || [])
         .filter(function (c) { return c.value !== from; })
         .map(function (c) { return { to: c.value, label: c.label, requires: [], guarded: false }; });
     }
     return (board.transitions || [])
-      .filter(function (t) { return String(t.from) === String(from); })
+      .filter(function (t) { return String(t.from) === String(from) && (!mayTake || mayTake(t)); })
       .map(function (t) { return { to: t.to, label: t.label, requires: t.requires || [], guarded: Boolean(t.guarded) }; });
   }
 
@@ -52,7 +53,7 @@
     var board = ctx.concept.board;
     if (target.requires && target.requires.length) {
       // Required payload: let the existing edit form collect it, pre-set to the target column.
-      var draft = Object.assign({}, record);
+      var draft = Object.defineProperty(Object.assign({}, record), "_npdevHeld", { value: record });
       draft[board.groupBy] = target.to;
       ctx.helpers.notify(NPDevI18n.t("views.board.needsFields", "Moving to {target} needs: {fields}. Fill them in and save.",
         { target: target.label, fields: target.requires.join(", ") }), false);
@@ -95,7 +96,7 @@
       });
 
     // Touch/keyboard path (HTML5 drag-and-drop does not fire on touch screens): a "Move to" select.
-    var targets = movable ? allowedTargets(board, from === NONE ? null : from) : [];
+    var targets = movable ? allowedTargets(board, from === NONE ? null : from, ctx.helpers.mayTakeTransition) : [];
     if (targets.length) {
       var select = document.createElement("select");
       select.className = "board-card-move";
@@ -168,7 +169,7 @@
         var record = byId[e.dataTransfer.getData("text/plain")];
         if (!record || !mayMove(ctx, record)) { return; }
         var from = valueKey(record[board.groupBy]);
-        var target = allowedTargets(board, from === NONE ? null : from)
+        var target = allowedTargets(board, from === NONE ? null : from, ctx.helpers.mayTakeTransition)
           .find(function (t) { return String(t.to) === lane.dataset.value; });
         if (target) { move(ctx, record, target); }
       });

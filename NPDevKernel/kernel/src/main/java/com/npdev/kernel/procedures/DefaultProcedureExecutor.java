@@ -213,7 +213,10 @@ public final class DefaultProcedureExecutor implements ProcedureExecutor {
     ) {
         Map<String, Object> merged = new LinkedHashMap<>(existing.data());
         step.setValues().forEach((key, raw) -> merged.put(key, resolveSetValue(state, raw, step.name(), key)));
-        ConceptRecord saved = conceptGateway.save(new ConceptWriteRequest(step.conceptName(), id, null, merged), context);
+        // The whole row goes back, so a change saved between the read above and this write would be taken back with
+        // it. The version read with the row makes the store refuse instead.
+        ConceptRecord saved = conceptGateway.save(new ConceptWriteRequest(
+                step.conceptName(), id, null, merged, existing.rowVersion(), false), context);
         putOutput(state, step.outputKey(), saved);
         return ProcedureStepResult.success(step);
     }
@@ -298,7 +301,9 @@ public final class DefaultProcedureExecutor implements ProcedureExecutor {
             Integer declaredLimit = query == null ? null : query.limit();
             int limit = declaredLimit != null && declaredLimit > 0 ? declaredLimit : DEFAULT_QUERY_ROW_CAP;
             ConceptQuery conceptQuery = new ConceptQuery(filters, sorts, 0, limit);
-            ConceptPage page = conceptGateway.query(new ConceptQueryRequest(step.conceptName(), conceptQuery), context);
+            // The procedure's own criteria, not the caller's: they may read a field the caller is not shown.
+            ConceptPage page = AuthoredWrites.run(() ->
+                    conceptGateway.query(new ConceptQueryRequest(step.conceptName(), conceptQuery), context));
             records = page.items();
         } catch (ConceptQueryPredicateCompiler.UnsupportedPredicateException unsupported) {
             // LC-P0: surface it as a named STEP failure rather than letting it escape as an

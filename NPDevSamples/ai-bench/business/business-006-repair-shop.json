@@ -1,0 +1,50 @@
+{
+  "id": "business-006",
+  "tier": "business",
+  "title": "Bicycle repair shop",
+  "language": "English",
+  "checks": "repair",
+  "prompt": "I have a bicycle repair shop with one mechanic and me, and I want a simple web app:\n\n1. I keep the parts I have, each with its price and how many are left.\n2. When new parts arrive I record them and the number goes up.\n3. A repair job is for a customer. It lists the parts used and the price of the labour, and shows the total.\n4. Using a part on a job takes it out of stock, and nobody can use more than we have.\n5. The price of a part comes by itself when it is added to a job.\n6. I want to see which parts are running low.\n\nI am the manager and see everything; the mechanic records jobs but does not change prices. Please keep it simple.",
+  "behaviours": [
+    {
+      "id": "part-use-lowers-stock",
+      "text": "a part used on a job lowers the number of units left"
+    },
+    {
+      "id": "arrival-raises-stock",
+      "text": "recording parts that arrived raises the number of units left"
+    },
+    {
+      "id": "overuse-refused",
+      "text": "using more units than are left is refused"
+    },
+    {
+      "id": "removed-part-gives-stock-back",
+      "text": "taking a part off a job gives its units back"
+    },
+    {
+      "id": "price-fills-itself",
+      "text": "a part on a job takes the part's price by itself"
+    },
+    {
+      "id": "total-follows-parts",
+      "text": "the job total follows the parts added and removed"
+    },
+    {
+      "id": "total-includes-labour",
+      "text": "the job total includes the labour"
+    },
+    {
+      "id": "low-list-right",
+      "text": "a list of running-low parts holds the low part and not the well-stocked one"
+    },
+    {
+      "id": "low-list-in-menu",
+      "text": "that list opens from the app's menu"
+    },
+    {
+      "id": "mechanic-cannot-change-price",
+      "text": "the mechanic cannot change a price, the manager can"
+    }
+  ]
+}

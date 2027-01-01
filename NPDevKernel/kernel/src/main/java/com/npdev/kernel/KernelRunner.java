@@ -754,6 +754,12 @@ final EventBus eventBus;
     }
 
     public ExecutionResult execute(String flowName, Object input, ExecutionContext executionContext) {
+        // One flow run, with the flows it calls, is one operation: a record it moves into a final state stays its own
+        // to finish (com.npdev.kernel.concepts.ClosingWrites).
+        return com.npdev.kernel.concepts.ClosingWrites.run(() -> executeInOneOperation(flowName, input, executionContext));
+    }
+
+    private ExecutionResult executeInOneOperation(String flowName, Object input, ExecutionContext executionContext) {
         ExecutionContext effectiveContext = normalizeExecutionContext(executionContext);
         String executionId = nextId("execution");
         String correlationId = extractCorrelationId(input);

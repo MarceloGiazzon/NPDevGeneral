@@ -178,8 +178,10 @@
   window.NPDevViews.register("calendar", {
     // getter: the catalogue may be installed after this script runs
     get label() { return NPDevI18n.t("views.calendar.label", "Calendar"); },
-    // The view fetches its own month window, so the grid's own page fetch can stay minimal.
+    // The view fetches its own month window, so the grid's own page fetch can stay minimal -- and has no pager: the
+    // grid's would count and turn the pages of that one-row fetch.
     pageSize: 1,
+    ownWindow: true,
     render: render,
     _monthGrid: monthGrid, _rangeClauses: rangeClauses, _dayKey: dayKey
   });

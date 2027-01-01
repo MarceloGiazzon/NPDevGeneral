@@ -14,7 +14,7 @@ import com.npdev.kernel.concepts.ConceptWriteRequest;
 import com.npdev.kernel.concepts.DefaultConceptGateway;
 import com.npdev.kernel.inproc.InMemoryConceptStore;
 import com.npdev.runtime.support.CelInvariantEngine;
-import com.npdev.kernel.concepts.ConceptGatewaySemanticException;
+import com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException;
 import com.npdev.kernel.concepts.ConceptStoreUniqueViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -253,14 +253,15 @@ class AggregateRuntimeInProcAtomicityAndVetoTest {
     void illegalLifecycleTransitionInTheTreeSurfacesTheGatewayCodeAndLeavesTheRowUnchanged() {
         gateway.save(new ConceptWriteRequest("Ledger", "L1", "trial", Map.of("id", "L1", "synced", "false")), ctx);
         runtime.commit("Ord", draft("Draft", 10, "L1", "A", 1), ctx);
-        // Draft -> Committed is the only declared transition; Committed -> Draft is illegal.
+        // Draft -> Committed is the only declared transition; Committed is final, so a non-admin changing it back
+        // is refused as a closed record before the transition is even judged.
         gateway.save(new ConceptWriteRequest("Ord", "O1", "trial",
                 Map.of("id", "O1", "status", "Committed", "totalQty", 10, "ledgerRef", "L1")), ctx);
 
-        ConceptGatewaySemanticException thrown = assertThrows(ConceptGatewaySemanticException.class,
+        ConceptGatewayAccessDeniedException thrown = assertThrows(ConceptGatewayAccessDeniedException.class,
                 () -> runtime.commit("Ord", draft("Draft", 10, "L1", "A", 1), ctx));
 
-        assertEquals("CONCEPT_LIFECYCLE_TRANSITION_INVALID", thrown.code());
+        assertTrue(thrown.getMessage().contains("final state"), thrown.getMessage());
         assertEquals("Committed", gateway.read(new ConceptReadRequest("Ord", "O1", null), ctx)
                 .orElseThrow().data().get("status"));
     }

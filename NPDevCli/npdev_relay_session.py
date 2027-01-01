@@ -306,6 +306,23 @@ def add_round(session: dict, prompt_text: str, prompt_kind: str, delivery=None) 
     return entry
 
 
+def add_answer_round(session: dict) -> dict:
+    """A round for a further answer in the same chat, when the latest round already has one: nothing stored (or applied) is
+    written over. NPDev wrote no new prompt, so the latest one is kept as this round's. Returns the round entry."""
+    previous = session["rounds"][-1]["round"]
+    number = len(session["rounds"]) + 1
+    try:
+        data = (round_dir(session, previous) / "prompt.txt").read_bytes()
+    except OSError:
+        data = b""
+    _atomic_write(round_dir(session, number) / "prompt.txt", data)
+    entry = {"round": number, "promptKind": "same-chat", "promptSha256": _sha256(data), "promptBytes": len(data)}
+    session["rounds"].append(entry)
+    save(session)
+    append_event(session["code"], "round-opened", number, reason="further-answer", after=previous)
+    return entry
+
+
 def _safe_target(files_root: Path, relative: str):
     """files_root/relative if it stays inside files_root and is a plain relative path, else None."""
     if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")):
@@ -327,7 +344,8 @@ def record_answer(session: dict, round_number: int, raw: str, result: dict, sour
     Outcomes in NOT_AN_ANSWER are only logged (transcript kind answer-ignored); the round and the session
     stay as they were. Any other outcome fills the round's outcome / errorSignature / answerSource, sets the
     state to ready-to-apply for READY and answer-received otherwise, and for a non-READY outcome appends
-    "<outcome>:<signature>" to session["trail"]. Returns the round entry.
+    "<outcome>:<signature>" to session["trail"]. A round whose answer was applied is never written over.
+    Returns the round entry.
     """
     if source is not None and source not in ANSWER_SOURCES:
         raise RelaySessionError(f"Unknown answer source {source!r}.")
@@ -337,6 +355,8 @@ def record_answer(session: dict, round_number: int, raw: str, result: dict, sour
     if outcome in NOT_AN_ANSWER:
         append_event(code, "answer-ignored", round_number, outcome=outcome, answerSource=source)
         return entry
+    if entry.get("appliedAt"):
+        raise RelaySessionError("That answer was already applied, so it is not written over.")
     directory = round_dir(session, round_number)
     _write_text(directory / "answer-raw.txt", raw)
     _write_json(directory / "result.json", result)

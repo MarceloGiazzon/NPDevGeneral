@@ -865,6 +865,28 @@ public final class GeneratedCrudRuntimeSupport {
         applyEntityFields(entityName, source, target, true);
     }
 
+    /**
+     * For the answer of an update whose final save was laid over the stored row, so that the fields this caller is not
+     * shown (sensitive ones, a field {@code access.read} denies them) were not saved empty: takes those out of the
+     * answer again. A field is taken out when the stored row holds it and the caller's read after the save did not
+     * return it. What the request sent decides nothing: the save keeps a rollup's stored value and computes a derived
+     * one again, so a hidden field the request named would otherwise come back with its real value.
+     */
+    public void blankFieldsNotShown(String entityName, ConceptRecord shown, ConceptRecord stored, Object answer) {
+        for (CompiledField field : requireEntity(entityName).getFields()) {
+            String name = field == null ? null : field.getName();
+            if (name == null || field.isId() || !stored.data().containsKey(name) || shown.data().containsKey(name)) {
+                continue;
+            }
+            if (ExtraFieldAccess.supports(answer.getClass())
+                    && !ValueCoercionSupport.declaresProperty(answer.getClass(), name)) {
+                ExtraFieldAccess.put(answer, name, null);
+            } else {
+                writeObjectValue(answer, name, null);
+            }
+        }
+    }
+
     // No version in the request means no check, so callers unaware of versioning are unaffected.
     public void checkOptimisticVersion(String conceptName, Object existing, Object source) {
         Long expected = extractVersion(source);

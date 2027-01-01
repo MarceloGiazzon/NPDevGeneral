@@ -10,7 +10,7 @@
   "use strict";
   NPDevViews.registerModule("declaredPanels", function (host) {
     const {
-      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, mayStartInAnyState, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution
+      button, el, evaluateWhen, fetchJson, fileHandleUrl, formatDateValue, formatValue, headerRow, headers, isImageFileValue, mayStartInAnyState, notify, panelContextValues, panelSectionRef, render, renderReadFailure, sectionId, setStatus, state, text, trackFlowExecution, writeRefused
     } = host;
 
     // REG-349: a label the compiler baked from the platform catalogue (New/Save/Delete/...) carries its id as
@@ -251,8 +251,7 @@
     // create form's rule). null: not such a field, or one this person may not write: the text box as before.
     function createDeclaredPanelStateInput(fieldName, conceptName) {
       const field = conceptFieldFor(conceptName, fieldName);
-      if (!field || !field.initialState || field.accessWriteScoped
-          || (field.permissionOverlay && field.permissionOverlay.editable === false)) { return null; }
+      if (!field || !field.initialState || writeRefused(field)) { return null; }
       const states = mayStartInAnyState() ? (field.enumValues || []) : [field.initialState];
       if (!states.length) { return null; }
       const select = document.createElement("select");

@@ -241,6 +241,7 @@ public class {{entityName}}ServiceBase {
         // unique value is taken (409) or that a target is missing (422) instead of refusing them (403).
         authorizeWriteScope("{{conceptName}}", generatedId, createPayload, false);
 {{/kernelControlled}}
+        refuseTakenId(generatedId);
         runtimeSupport.enforceBondTargetTenant("{{conceptName}}", createPayload, crudCtx);
         enforceWithKernel("{{conceptName}}", createPayload);
         enforceUniqueFields(createPayload, null);
@@ -367,9 +368,23 @@ public class {{entityName}}ServiceBase {
 {{#codaAllowed}}
         codaHook.ifPresent(hook -> hook.beforeUpdate("{{conceptName}}", id, updatePayload, crudCtx));
 {{/codaAllowed}}
+{{#hasFileFields}}
+        // HARDEN-GC-P2: the file values as stored BEFORE any write below -- the gateway write already stores the new
+        // value, so a later read no longer shows which file was replaced.
+        {{entityTypeName}} beforeWrites = entityFromRecord(conceptStore
+                .findById(currentTenantId(), CONCEPT_NAME, String.valueOf(id)).orElse(loaded.get()));
+{{#fileFields}}
+        com.fasterxml.jackson.databind.JsonNode previous{{capName}} = beforeWrites.get{{capName}}();
+{{/fileFields}}
+{{/hasFileFields}}
         // LNCH-13/REG-16-resid R2: see the create-path note above -- runs BEFORE any update flow,
         // not only in its absence, so a declared access.write row-level rule is checked against the
         // record's PREVIOUS state before the flow's own side effects run.
+{{#hasUpdateFlow}}
+        // The write below and the update flow are one operation: when this update moves the record into a final
+        // state, the flow may still finish its own work on it (ClosingWrites).
+        try (com.npdev.kernel.concepts.ClosingWrites.Scope closing = com.npdev.kernel.concepts.ClosingWrites.open()) {
+{{/hasUpdateFlow}}
 {{#kernelControlled}}
         expectedRowVersion = enforceWithConceptGateway("{{conceptName}}", id, updatePayload, expectedRowVersion, source);
 {{/kernelControlled}}
@@ -382,20 +397,23 @@ public class {{entityName}}ServiceBase {
         // (or the row claim above) closed the race, so the final save below must not compare against a version
         // the flow outdated.
         expectedRowVersion = null;
+        }
 {{/hasUpdateFlow}}
-{{#hasFileFields}}
-        // HARDEN-GC-P2: snapshot the pre-update value(s) BEFORE applyUpdateFields mutates
-        // `existing` in place -- there is no other way to recover "what was there before".
-{{#fileFields}}
-        com.fasterxml.jackson.databind.JsonNode previous{{capName}} = existing.get{{capName}}();
-{{/fileFields}}
-{{/hasFileFields}}
-        runtimeSupport.applyUpdateFields("{{conceptName}}", source, existing);
-        existing.setVersion((existing.getVersion() == null ? 0L : existing.getVersion()) + 1);
+        // The row was read above as this caller may see it (sensitive fields and a field access.read denies are left
+        // out). The final save goes over the row as it is stored now, the write above and an update flow included:
+        // saving the row they saw wrote empty over what they could not see.
+        ConceptRecord stored = conceptStore.findById(currentTenantId(), CONCEPT_NAME, String.valueOf(id))
+                .orElse(loaded.get());
+        {{entityTypeName}} target = entityFromRecord(stored);
+        runtimeSupport.applyUpdateFields("{{conceptName}}", source, target);
+        // One past what this caller read, and never behind what the writes above already stored.
+        target.setVersion(Math.max(
+                (existing.getVersion() == null ? 0L : existing.getVersion()) + 1,
+                target.getVersion() == null ? 0L : target.getVersion()));
 
         // REG-308: with a row_version in hand this save is the store's compare-and-swap, closing the window
         // between the Java check above and here; without one it stays an unconditional write.
-        {{entityTypeName}} updated = saveWithIntegrityMapping(existing, expectedRowVersion, source);
+        {{entityTypeName}} updated = saveWithIntegrityMapping(target, expectedRowVersion, source);
 {{#hasFileFields}}
         // HARDEN-GC-P2: only after a successful save -- a failed save must never orphan the
         // still-referenced old file. Store-delete failures are logged and tolerated (see
@@ -405,6 +423,10 @@ public class {{entityName}}ServiceBase {
                 "{{conceptName}}", previous{{capName}}, updated.get{{capName}}());
 {{/fileFields}}
 {{/hasFileFields}}
+        // The response, the audit trail and the events keep showing this caller only what they may see, judged on the
+        // row as this caller reads it now (a field this request filled for the first time is theirs to see).
+        runtimeSupport.blankFieldsNotShown("{{conceptName}}",
+                readRecordFromConceptStore(id).orElse(loaded.get()), stored, updated);
 {{#codaAllowed}}
         codaHook.ifPresent(hook -> hook.afterUpdate("{{conceptName}}", updated, crudCtx));
 {{/codaAllowed}}
@@ -807,6 +829,17 @@ public class {{entityName}}ServiceBase {
         );
         if (!violations.isEmpty()) {
             throw new GeneratedCrudRuntimeSupport.InvariantViolationException(violations);
+        }
+    }
+
+    private void refuseTakenId(UUID id) {
+        // A create never writes over a record: a caller's id that names one (a deleted one included) is a conflict.
+        if (conceptStore.findById(currentTenantId(), CONCEPT_NAME, String.valueOf(id)).isPresent()
+                || conceptStore.findDeletedById(currentTenantId(), CONCEPT_NAME, String.valueOf(id)).isPresent()) {
+            throw new GeneratedCrudRuntimeSupport.InvariantViolationException(List.of(
+                    new GeneratedCrudRuntimeSupport.InvariantViolationDetail(
+                            "unique_integrity_failed", "{{conceptName}}", "unique_field",
+                            "id", "A unique value already exists for {{conceptName}}.id", true)));
         }
     }
 

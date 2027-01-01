@@ -252,7 +252,10 @@ check("a cancelled request shows CANCELLED to its owner (emp), and the late deci
 # creating a request directly (not through the flow) as an employee
 E = "OE" + R
 direct = {"requestNumber": E, "employeeName": ANN, "leaveTypeId": LTID, "startDate": "2027-03-01", "endDate": "2027-03-01", "days": 1, "reason": "direct"}
+tasks_before = {t.get("executionId") for t in my_tasks("appr")}
 made = make("emp", P + "leave_requests", direct)
+new_tasks = {t.get("executionId") for t in my_tasks("appr")} - tasks_before
+check("a direct create (the New button) puts a task in front of the approver", len(new_tasks) == 1, new_tasks)
 check("a direct create by an employee is filed under their own login", made.get("employeeId") == LOGIN1 or request(E).get("employeeId") == LOGIN1, (made, request(E)))
 check("the employee who created it directly sees it, the other employee does not", E in mine("emp") and E not in mine("emp2"), (sorted(mine("emp")), sorted(mine("emp2"))))
 quiet_cancel(E)

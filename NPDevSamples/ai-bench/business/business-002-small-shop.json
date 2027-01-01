@@ -1,0 +1,46 @@
+{
+  "id": "business-002",
+  "tier": "business",
+  "title": "Neighbourhood shop",
+  "language": "Portuguese (Brazil)",
+  "checks": "shop",
+  "prompt": "Tenho uma lojinha de bairro, com um funcionário no balcão e eu. Quero um aplicativo simples para a loja:\n\n1. Cadastro os produtos, com o preço de venda e quantas unidades tenho de cada um.\n2. Quando chega mercadoria, registro a entrada e o estoque aumenta.\n3. Uma venda tem várias linhas (produto e quantidade). O preço de cada linha vem sozinho do cadastro do produto, e a venda mostra o total.\n4. Cada venda baixa o estoque, e não se pode vender mais do que tem.\n5. Quero ver quais produtos estão acabando.\n\nEu sou o dono e vejo tudo. O funcionário registra vendas e entradas, mas não muda preços nem apaga produtos.\nPor favor, mantenha simples.",
+  "behaviours": [
+    {
+      "id": "sale-lowers-stock",
+      "text": "a sale recorded by the employee lowers the number of units left"
+    },
+    {
+      "id": "arrival-raises-stock",
+      "text": "recording goods that arrived raises the number of units left"
+    },
+    {
+      "id": "oversell-refused",
+      "text": "selling more units than are left is refused"
+    },
+    {
+      "id": "removed-sale-gives-stock-back",
+      "text": "removing a sale gives its units back to stock"
+    },
+    {
+      "id": "price-fills-itself",
+      "text": "a sale line takes the product's price by itself"
+    },
+    {
+      "id": "sale-total",
+      "text": "a sale with several lines shows their total"
+    },
+    {
+      "id": "low-list-right",
+      "text": "a list of running-low products holds the low product and not the well-stocked one"
+    },
+    {
+      "id": "low-list-in-menu",
+      "text": "that list opens from the app's menu"
+    },
+    {
+      "id": "employee-cannot-change-price",
+      "text": "the employee cannot change a price, the owner can"
+    }
+  ]
+}

@@ -248,14 +248,18 @@
     });
   }
 
-  // REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules.
-  function cascade(concept, out) {
+  // REG-364: a database cascade deletes (nullify rewrites) child rows WITHOUT their own row rules. A parent with its
+  // own access.delete is the fix this finding asks for: who may delete the parent decides for its children too.
+  function cascade(model, concept, out) {
     var guard = access(concept, 'delete') ? 'access.delete'
       : access(concept, 'write').indexOf('parentField(') >= 0 ? 'the parentField rule in access.write' : '';
     if (!guard) return;
+    var guarded = new Set();
+    concepts(model).forEach(function (one) { if (access(one, 'delete')) guarded.add(one.name); });
     fieldsOf(concept).forEach(function (field) {
       var ref = field.reference, onDelete = isObject(ref) ? ref.onDelete : undefined;
       if (onDelete !== 'cascade' && onDelete !== 'nullify') return;
+      if (guarded.has(ref.target)) return;
       var target = pythonText(ref.target);
       out.push(diag('warning', 'LINT_CASCADE_BYPASSES_RULE', '/concepts/' + concept.name + '/fields/' + field.name,
         concept.name + ': ' + guard + ' is not consulted when ' + target + ' is deleted (onDelete ' + onDelete + ': the database '
@@ -343,7 +347,7 @@
       ownerWrite(concept, out);
       children(full, concept, out);
       derived(concept, out);
-      cascade(concept, out);
+      cascade(full, concept, out);
     });
     promise(full, out);
     if (whole.origin.size) {

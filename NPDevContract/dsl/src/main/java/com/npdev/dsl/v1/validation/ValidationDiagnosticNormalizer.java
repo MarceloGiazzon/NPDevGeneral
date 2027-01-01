@@ -626,6 +626,17 @@ final class ValidationDiagnosticNormalizer {
         }
         String lower = message.toLowerCase(Locale.ROOT);
 
+        // 0. a `where` the query compiler refuses: nothing is missing, the expression has to be rewritten. ("a comparison
+        // must have a field on one side" was read by rule 4 as "something must be declared".)
+        if (lower.contains("cannot compile query predicate")) {
+            return lower.contains("a comparison must have a field on one side")
+                    ? "A query cannot compare one field with another. Store the answer in a boolean field -- for example "
+                            + "{\"name\":\"isLow\",\"type\":\"boolean\",\"derivedExpression\":\"stock <= reorderLevel\"} -- "
+                            + "and filter on that field (\"where\":\"isLow == true\")."
+                    : "Rewrite this filter with only the forms the message lists after 'Supported:' -- nothing else needs "
+                            + "to be declared.";
+        }
+
         // 1. "<what> not found: <name>" / "<what> not found on concept X: <name>" / "<what> not found"
         int notFound = lower.lastIndexOf("not found");
         if (notFound >= 0) {

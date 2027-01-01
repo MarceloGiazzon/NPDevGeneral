@@ -370,8 +370,9 @@ class CatalogBriefingTests(unittest.TestCase):
 
     def test_the_directive_is_in_every_catalog_section(self):
         for text in (engine.pack_catalog_text(CATALOG), engine.pack_catalog_text(CATALOG, "any ask at all")):
-            self.assertIn("First match every part of the request", text)
-            self.assertIn("do NOT re-declare its concepts", text)
+            self.assertIn("Use a pack when it already does what the request asks", text)
+            self.assertIn("do not re-declare its concepts", text)
+            self.assertIn("model that part inline and say so", text)
 
     def test_a_small_catalog_is_listed_whole_even_with_an_ask(self):
         text = engine.pack_catalog_text(CATALOG, "contacts for my clinic")
@@ -382,11 +383,22 @@ class CatalogBriefingTests(unittest.TestCase):
         text = engine.pack_catalog_text(self._big_catalog(), "A clinic that books appointments and sends invoices")
         self.assertIn("Packs chosen for this request (13 exist", text)
         for name in ("appointments", "invoicing", "contacts"):   # contacts: appointments needs it
-            self.assertIn(f"- {name} 1.0.0", text)
+            self.assertEqual(text.count(f"### {name} 1.0.0"), 1, name)       # each pack is described once ...
+            self.assertEqual(text.count(f"//packs/{name}@{name}-1.0.0"), 1, name)   # ... with its own `from` once
         self.assertNotIn("filler", text)
-        self.assertIn("Roles you must bind in `provides.roleBindings`", text)
-        self.assertIn("appointments: scheduler", text)
-        self.assertIn("invoicing: accountant", text)
+        self.assertIn("- roles (bind them all): scheduler", text)
+        self.assertIn("- roles (bind them all): accountant", text)
+        self.assertIn("- brings with it: contacts", text)
+        self.assertIn("A pack that \"brings\" others only works when each of those is in your `packs[]` too.", text)
+
+    def test_when_the_relay_adds_what_a_pack_needs_the_ai_is_not_asked_to_list_it(self):
+        text = engine.pack_catalog_text(self._big_catalog(), "A clinic that books appointments", completes=True)
+        self.assertIn("NPDev adds the packs a pack needs.", text)
+        self.assertNotIn("only works when", text)
+        self.assertIn("### contacts 1.0.0 - Organizations, people, addresses (comes with appointments)", text)
+        whole = engine.pack_catalog_text(self._big_catalog(), completes=True)
+        self.assertNotIn("also import", whole)
+        self.assertIn("NPDev adds the packs a pack needs.", whole)
 
     def test_a_request_that_matches_no_pack_falls_back_to_the_whole_list(self):
         text = engine.pack_catalog_text(self._big_catalog(), "Quero uma clinica com agenda de consultas")
@@ -437,20 +449,32 @@ class CatalogBriefingTests(unittest.TestCase):
 
     def test_the_cards_of_the_chosen_packs_follow_the_list(self):
         text = engine.pack_catalog_text(self._big_catalog(), "A clinic that books appointments", {"appointments": self.CARD})
-        self.assertIn("Cards of the chosen packs", text)
         self.assertIn("### appointments 1.0.0 - Book and manage appointments", text)
         self.assertIn("- concepts: Appointment(startsAt, status:BOOKED|DONE)", text)
-        self.assertIn("- events: AppointmentBooked, AppointmentDone", text)
-        self.assertIn("- also import: contacts", text)
-        self.assertIn('- packs[] entry: {"from": "git+x//packs/appointments@appointments-1.0.0"}', text)
+        self.assertIn("- roles (bind them all): scheduler writes Appointment", text)
+        self.assertNotIn("AppointmentDone", text)   # events are not something an app model writes down
+        self.assertIn("- brings with it: contacts", text)
+        self.assertIn('- add to the model root: {"packs":[{"from":"git+x//packs/appointments@appointments-1.0.0"}]}', text)
         self.assertIn("- limit: No recurring bookings.", text)
-        self.assertLess(text.index("- appointments 1.0.0"), text.index("### appointments"))   # one-liner first, card after
+        self.assertLess(text.index("### appointments"), text.index("### contacts"))   # chosen first, then what it needs
+
+    def test_a_card_published_with_provides_inside_the_pack_entry_is_shown_as_the_contract_says(self):
+        # the cards already public carry `{"from": ..., "provides": ...}`; the AI copied that into packs[]
+        old = dict(self.CARD, use='{"from": "git+x//packs/appointments@appointments-1.0.0", '
+                                  '"provides": {"roleBindings": {"scheduler": "<YourRole>"}}}')
+        line = next(one for one in engine.card_text(old).splitlines() if '"from"' in one)
+        fragment = json.loads(line[line.index("{"):])
+        self.assertEqual(fragment["packs"], [{"from": "git+x//packs/appointments@appointments-1.0.0"}])
+        self.assertEqual(fragment["provides"], {"roleBindings": {"scheduler": "<YourRole>"}})
+        again = engine.card_text(dict(self.CARD, use=line[line.index("{"):]))   # the new shape is left as it is
+        self.assertIn(line[line.index("{"):], again)
 
     def test_without_cards_the_section_is_what_it_was(self):
         big = self._big_catalog()
         ask = "A clinic that books appointments"
         self.assertEqual(engine.pack_catalog_text(big, ask), engine.pack_catalog_text(big, ask, {}))
-        self.assertNotIn("Cards of the chosen packs", engine.pack_catalog_text(big, ask))
+        # with no published card the catalog's own entry is the card
+        self.assertIn("- concepts: Appointment\n- roles (bind them all): scheduler", engine.pack_catalog_text(big, ask))
 
     def test_a_card_of_a_pack_that_was_not_chosen_is_not_shown(self):
         other = dict(self.CARD, id="filler3", need="Unrelated")
@@ -459,7 +483,7 @@ class CatalogBriefingTests(unittest.TestCase):
 
     def test_a_whole_catalog_shows_no_cards(self):
         text = engine.pack_catalog_text(CATALOG, "contacts for my clinic", {"contacts": dict(self.CARD, id="contacts")})
-        self.assertNotIn("Cards of the chosen packs", text)
+        self.assertNotIn("### ", text)
 
     def test_fetch_cards_reads_each_card_and_skips_what_it_cannot(self):
         class Reply:

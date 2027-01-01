@@ -1,0 +1,30 @@
+{
+  "id": "business-003",
+  "tier": "business",
+  "title": "Physiotherapy appointments",
+  "language": "English",
+  "checks": "agenda",
+  "prompt": "I run a small physiotherapy practice with two therapists, and I work at the front desk. I want a simple web app:\n\n1. A list of patients with name and phone.\n2. I book appointments: which patient, which therapist, start time and end time.\n3. A therapist must never be booked twice at the same time, but one appointment may start exactly when the previous one ends.\n4. Each therapist opens the app and sees their own agenda, and nobody else's appointments.\n5. I am the manager and see everything.\n\nPlease keep it simple.",
+  "behaviours": [
+    {
+      "id": "no-double-booking",
+      "text": "a therapist cannot be booked twice at the same time, while back-to-back and another therapist are accepted"
+    },
+    {
+      "id": "end-before-start-refused",
+      "text": "an appointment cannot end before it starts"
+    },
+    {
+      "id": "own-agenda-only",
+      "text": "a therapist sees their own appointments and not another therapist's"
+    },
+    {
+      "id": "others-appointments-locked",
+      "text": "a therapist cannot change or delete another therapist's appointment"
+    },
+    {
+      "id": "manager-sees-all",
+      "text": "the manager sees every appointment"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import com.npdev.dsl.v1.compiled.CompiledFlow;
 import com.npdev.dsl.v1.compiled.CompiledFlowStep;
 import com.npdev.dsl.v1.compiled.CompiledField;
 import com.npdev.dsl.v1.compiled.CompiledLifecycle;
+import com.npdev.dsl.v1.compiled.CompiledStateTransition;
 import com.npdev.dsl.v1.compiled.CompiledPanel;
 import com.npdev.dsl.v1.compiled.CompiledEnumOption;
 import com.npdev.dsl.v1.compiled.FieldWidgetDefaults;
@@ -726,6 +727,12 @@ public final class BusinessUiEmitter extends AbstractEmitter {
                     extensionFieldOrigins.getOrDefault(concept.getName(), Map.of()),
                     aggregateParts.contains(concept.getName())));
             node.put("list", manifestList(concept, idField, declaredColumnsByConcept.get(concept.getName())));
+            List<Map<String, Object>> readyLists = model == null || model.getQueries() == null ? List.of()
+                    : ReadyLists.of(concept, conceptsByName(concepts), model.getQueries(), Set.of(SHELL_COMPANY_NAME_QUERY));
+            if (!readyLists.isEmpty()) {
+                // The concept's plain queries, offered beside the search box; absent otherwise, byte-identical.
+                node.put("readyLists", readyLists);
+            }
             node.put("documents", documentsByConcept.getOrDefault(concept.getName(), List.of()));
             // UI-0: list views the concept offers. Always starts with "table"; board/calendar views
             // (UI-3/UI-6) append their name when the concept qualifies.
@@ -921,6 +928,11 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             // tolerates `undefined` (see renderFieldValue/createInput's null-or-undefined checks).
             node.put("accessReadScoped", field.getAccess() != null && field.getAccess().getRead() != null);
             node.put("accessWriteScoped", field.getAccess() != null && field.getAccess().getWrite() != null);
+            if (field.getAccess() != null) {
+                // The screens lock the field for whoever holds none of these; the server judges the whole rule.
+                LifecycleRoleGuard.requiredRoles(field.getAccess().getWrite())
+                        .ifPresent(roles -> node.put("accessWriteRoles", roles));
+            }
             if (field.isSensitive()) {
                 // The list never edits a sensitive field in place (the server may hide its value from this person).
                 // Key present only when declared, so existing manifests stay byte-identical.
@@ -955,6 +967,8 @@ public final class BusinessUiEmitter extends AbstractEmitter {
             node.put("defaultEnumValue", defaultEnumValue(field));
             if (isLifecycleStatus(concept, field)) {
                 node.put("lifecycleStatus", true);
+                // The edit form offers only the moves out of the record's current state that this person may make.
+                node.put("lifecycleMoves", lifecycleMoves(concept.getLifecycle()));
             }
             String initialState = initialState(concept, field);
             if (initialState != null) {
@@ -996,6 +1010,25 @@ public final class BusinessUiEmitter extends AbstractEmitter {
         String statusField = lifecycle.getStatusField() == null || lifecycle.getStatusField().isBlank()
                 ? "status" : lifecycle.getStatusField().trim();
         return statusField.equalsIgnoreCase(field.getName());
+    }
+
+    /**
+     * The declared transitions, as a screen needs them: {@code anyRole} is present only when the transition's guard asks
+     * nothing but "does this person hold one of these roles" (see {@link LifecycleRoleGuard}).
+     */
+    private static List<Map<String, Object>> lifecycleMoves(CompiledLifecycle lifecycle) {
+        List<Map<String, Object>> moves = new ArrayList<>();
+        for (CompiledStateTransition transition : lifecycle.getTransitions()) {
+            if (transition == null) {
+                continue;
+            }
+            Map<String, Object> move = new LinkedHashMap<>();
+            move.put("from", transition.getFrom());
+            move.put("to", transition.getTo());
+            LifecycleRoleGuard.anyRole(transition.getGuard()).ifPresent(roles -> move.put("anyRole", roles));
+            moves.add(move);
+        }
+        return moves;
     }
 
     /** The lifecycle's initial state when this field is its status field, else null. */

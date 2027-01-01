@@ -530,8 +530,7 @@
             "value": "IN_PROGRESS"
           },
           {
-            "value": "COMPLETED",
-            "terminal": true
+            "value": "COMPLETED"
           },
           {
             "value": "CANCELLED",

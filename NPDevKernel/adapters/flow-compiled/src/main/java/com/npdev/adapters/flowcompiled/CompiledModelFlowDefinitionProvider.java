@@ -19,10 +19,12 @@ import com.npdev.kernel.schema.SchemaObject;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -114,7 +116,7 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 flow.getConcept(),
                 adapterIdByCapability,
                 capabilityOperationsByCapability,
-                facts
+                facts.forFlow(flow)
         );
         return new FlowDefinition(
                 flow.getName(),
@@ -314,6 +316,9 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 out.set(builtSizeBefore, out.get(builtSizeBefore).withDedupeKey(step.getDedupeKey()));
             }
             FlowStepDefinition.ConceptWrite conceptWrite = conceptWriteOf(type, nonBlank(step.getScope(), flowConcept), facts);
+            if (conceptWrite != null && conceptWrite.isCreate()) {
+                conceptWrite = conceptWrite.withModelState(facts.modelState(step, conceptWrite.conceptName()));
+            }
             if (conceptWrite != null) {
                 out.set(builtSizeBefore, out.get(builtSizeBefore).withConceptWrite(conceptWrite));
             }
@@ -420,7 +425,9 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
             Map<String, List<String>> requiredRefsByConcept,
             Map<String, String> inProcessFlowByAction,
             Map<String, String> conceptByQuery,
-            Map<String, List<String>> invariantRefsByConcept
+            Map<String, List<String>> invariantRefsByConcept,
+            Map<String, String> statusFieldByConcept,
+            RowBuilders rows
     ) {
         static ModelFacts of(CompiledModel compiledModel) {
             Map<String, String> conceptByQuery = new LinkedHashMap<>();
@@ -437,13 +444,101 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 }
                 flowByAction.putIfAbsent(normalize(flow.getName()), flow.getName());
             }
+            Map<String, String> statusFields = new LinkedHashMap<>();
+            for (CompiledConcept concept : compiledModel.getConcepts()) {
+                if (concept.getLifecycle() != null && concept.getLifecycle().getStatusField() != null) {
+                    statusFields.put(normalize(concept.getName()), concept.getLifecycle().getStatusField());
+                }
+            }
             return new ModelFacts(computeRequiredRefsByConcept(compiledModel), flowByAction, conceptByQuery,
-                    computeInvariantRefsByConcept(compiledModel));
+                    computeInvariantRefsByConcept(compiledModel), statusFields, new RowBuilders());
+        }
+
+        /** The facts plus which steps of {@code flow} build each value its create steps may write. */
+        ModelFacts forFlow(CompiledFlow flow) {
+            RowBuilders built = new RowBuilders();
+            built.read(flow.getSteps());
+            return new ModelFacts(requiredRefsByConcept, inProcessFlowByAction, conceptByQuery,
+                    invariantRefsByConcept, statusFieldByConcept, built);
+        }
+
+        /** What the model itself writes in the status field of the row {@code create} saves; null when nothing. */
+        FlowStepDefinition.ModelWrittenState modelState(CompiledFlowStep create, String concept) {
+            String field = statusFieldByConcept.get(normalize(concept));
+            String row = stateKey(firstArgRef(create.getCapabilityCall()));
+            if (field == null || row == null) {
+                return null;
+            }
+            List<Map<String, Object>> builders = rows.maps(row);
+            Set<String> literals = new LinkedHashSet<>();
+            boolean writes = false;
+            boolean onlyLiterals = !rows.builtOtherwise(row);
+            for (Map<String, Object> select : builders) {
+                Object value = select.get(field);
+                if (value == null) {
+                    onlyLiterals = false;
+                    continue;
+                }
+                writes = true;
+                if (value instanceof String text && text.startsWith("$") && !text.startsWith("$$")) {
+                    onlyLiterals = false;
+                } else {
+                    literals.add(String.valueOf(value));
+                }
+            }
+            return writes ? new FlowStepDefinition.ModelWrittenState(field, literals, onlyLiterals) : null;
         }
 
         /** The declared flow a generatedAction named {@code actionName} resolves to, or null. */
         String inProcessFlowName(String actionName) {
             return actionName == null ? null : inProcessFlowByAction.get(normalize(actionName));
+        }
+    }
+
+    /** Which steps of one flow write each flow-state key: the {@code map} steps that build a row, and anything else. */
+    private static final class RowBuilders {
+        private final Map<String, List<Map<String, Object>>> maps = new LinkedHashMap<>();
+        private final Set<String> otherwise = new LinkedHashSet<>();
+
+        List<Map<String, Object>> maps(String key) {
+            return maps.getOrDefault(key, List.of());
+        }
+
+        boolean builtOtherwise(String key) {
+            return otherwise.contains(key);
+        }
+
+        void read(List<CompiledFlowStep> steps) {
+            for (CompiledFlowStep step : steps) {
+                String type = normalize(step.getType());
+                String output = stateKey(step.getMapToRef());
+                if ("map".equals(type) && !step.getFieldValues().isEmpty() && output != null) {
+                    maps.computeIfAbsent(output, ignored -> new ArrayList<>())
+                            .add(new LinkedHashMap<String, Object>(step.getFieldValues()));
+                } else if (output != null) {
+                    otherwise.add(output);
+                }
+                if (step.getCapabilityCall() != null) {
+                    String result = stateKey(step.getCapabilityCall().getOutputRef());
+                    if (result != null) {
+                        otherwise.add(result);
+                    }
+                }
+                // A loop item is a row of the collection it walks.
+                String item = step.getItemKey();
+                String collection = stateKey(step.getCollectionRef());
+                if ("foreach".equals(type) && item != null && collection != null) {
+                    maps.computeIfAbsent(item, ignored -> new ArrayList<>()).addAll(maps(collection));
+                    if (builtOtherwise(collection)) {
+                        otherwise.add(item);
+                    }
+                }
+                read(step.getThenSteps());
+                read(step.getElseSteps());
+                read(step.getLoopSteps());
+                read(step.getOnFailureSteps());
+                read(step.getOnTimeoutSteps());
+            }
         }
     }
 

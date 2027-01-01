@@ -61,16 +61,15 @@ def build_knowledge(intent: str | None = None, ask: str | None = None) -> tuple[
     return with_pack_catalog(bundle, manifest, ask)
 
 
-# D-8 (owner 2026-11-21): the catalog directive (bench P7-T5 candidate A, plus the role-binding reminder) and the
-# Manager-side choice of cards. A browser AI cannot search a catalog, so the Manager picks the few packs that fit the
-# request and the AI is told to start from them; the bench showed 40-70% fewer output tokens when it did, and the
-# one thing it forgot was binding the roles.
+# D-8 (owner 2026-11-21): the Manager picks the few packs that fit the request, because a browser AI cannot search a
+# catalog. The directive said "match every part of the request to a pack" until 2027-01-01: the AI then took a record-only
+# pack where the request needed more (a product with no price, stock that nothing takes down).
 CATALOG_DIRECTIVE = (
-    "First match every part of the request to the packs below; for each match put that pack in `packs[]` (copy the "
-    "`from` exactly) and do NOT re-declare its concepts - reference them as `<pack>::<Concept>`. Model inline only what "
-    "no pack covers. A model that reuses packs is the complete model.")
+    "Use a pack when it already does what the request asks, and do not re-declare its concepts. If the request needs "
+    "something the pack does not have (a price, stock that goes down), model that part inline and say so.")
 CATALOG_FULL_LIST_MAX = 12   # a catalog this small is shown whole; a bigger one is narrowed by the request
-CATALOG_PICK_MAX = 8
+CATALOG_PICK_MAX = 4         # packs chosen for a request; the ones they need come on top
+CATALOG_LIMIT_CHARS = 110    # a card's "main limit" is cut to this
 CATALOG_COMMON_WORD_MIN = 3   # in a tiny catalog, a word must be in more packs than this to count as common
 _STOPWORDS = frozenset(
     "the and for with that this from have has are was were will can all any app apps into onto per their them they our "
@@ -96,11 +95,17 @@ def _words(text: str) -> set[str]:
 
 
 def select_catalog_entries(entries: list[dict], ask: str, limit: int = CATALOG_PICK_MAX) -> list[dict]:
-    """The packs of `entries` that fit `ask`, best first, at most `limit`, plus every pack a chosen one needs, and what
-    that one needs in turn (a pack's dependencies must be imported with it). Deterministic: a word of the request found
+    """`best_catalog_entries` plus every pack a chosen one needs, and what that one needs in turn (a pack's dependencies
+    must be imported with it)."""
+    return with_needs(best_catalog_entries(entries, ask, limit), entries)
+
+
+def best_catalog_entries(entries: list[dict], ask: str, limit: int = CATALOG_PICK_MAX) -> list[dict]:
+    """The packs of `entries` that fit `ask`, best first, at most `limit`. Deterministic: a word of the request found
     in a pack's id weighs 3, in a concept name 2, in its description or a role name 1; ties break on the id. A word
     that more than a quarter of the packs use ("manager", "keep", "never") tells none of them apart, so it counts only
-    in an id or a concept name (REG-414). [] when nothing matches."""
+    in an id or a concept name (REG-414). A pack that drags others in ranks lower, one point for every pack after the
+    first (an online store is a poor match for a grooming salon, and it brings eight packs). [] when nothing matches."""
     wanted = _words(ask)
     if not wanted:
         return []
@@ -119,9 +124,15 @@ def select_catalog_entries(entries: list[dict], ask: str, limit: int = CATALOG_P
         score = 3 * len(wanted & in_id) + 2 * len(wanted & in_concepts)
         score += len((wanted - common) & in_description) + len((wanted - common) & in_roles)
         if score:
-            scored.append((-score, str(entry["pack"]), entry))
+            brought = len(with_needs([entry], entries)) - 1
+            scored.append((-(score - max(0, brought - 1)), str(entry["pack"]), entry))
     scored.sort(key=lambda item: item[:2])
-    chosen = [entry for _score, _name, entry in scored[:limit]]
+    return [entry for _score, _name, entry in scored[:limit]]
+
+
+def with_needs(picked: list[dict], entries: list[dict]) -> list[dict]:
+    """`picked` plus every pack of `entries` they need, and what those need in turn."""
+    chosen = list(picked)
     by_id = {str(e["pack"]): e for e in entries}
     for entry in chosen:  # the list grows while it is walked, so a dependency's own dependencies come too
         for needed in entry.get("needs") or []:
@@ -163,48 +174,106 @@ def fetch_cards(catalog_url: str, pack_ids: list[str], timeout: float = CARD_FET
     return cards
 
 
-def card_text(card: dict) -> str:
-    """One L1 card as the few lines a chat AI needs to use the pack without reading it: its concepts with key fields
-    and states, the roles to bind, its events, the exact `packs[]` entry and its main limit."""
+def model_fragment(use: str) -> str:
+    """A card's `use` line as a piece of the model ROOT, `{"packs":[entry],"provides":{...}}`. A card published before that
+    shape carries `provides` INSIDE the pack entry, which the contract forbids -- and an AI copies the card, not the
+    contract (2027-01-01: the raw model then failed with "role ... does not declare", although it did). Anything else,
+    including a line that is not JSON, is returned as it is."""
+    try:
+        value = json.loads(use)
+    except (TypeError, ValueError):
+        return use
+    if not isinstance(value, dict) or "packs" in value or not ("from" in value or "$ref" in value):
+        return use
+    entry = dict(value)
+    provides = entry.pop("provides", None)
+    fragment = {"packs": [entry]}
+    if provides:
+        fragment["provides"] = provides
+    return json.dumps(fragment, separators=(",", ":"))
+
+
+def _one_line(text, limit: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 3].rstrip() + "..."
+
+
+def _role_line(roles) -> str:
+    """A card's "employee -> writes X; reads X, Y" lines as "employee writes X": every role reads what it writes."""
+    short = []
+    for role in roles or []:
+        name, _, rights = str(role).partition(" -> ")
+        writes = rights.split("; ")[0]
+        short.append(f"{name} {writes}".strip())
+    return "; ".join(short)
+
+
+def card_text(card: dict, needed_by: str | None = None) -> str:
+    """One L1 card as the few lines a chat AI needs to use the pack without reading it: one sentence, its concepts with
+    key fields and states, the roles to bind, the exact piece to add to the model and its main limit. `needed_by` marks a
+    pack shown because that one needs it: NPDev adds it by itself (`npdev_relay_complete`), and it can still be imported
+    alone, so it keeps its own piece to add."""
     provides = card.get("provides") or {}
-    lines = [f"### {card.get('id')} {card.get('version')} - {card.get('need', '')}".rstrip(" -")]
-    for key in ("concepts", "roles", "events"):
-        items = [str(i) for i in provides.get(key) or [] if i]
-        if items:
-            lines.append(f"- {key}: " + ("; ".join(items) if key != "events" else ", ".join(items)))
+    head = f"### {card.get('id')} {card.get('version')} - {card.get('need', '')}".rstrip(" -")
+    lines = [head + (f" (comes with {needed_by})" if needed_by else "")]
+    concepts = [str(i) for i in provides.get("concepts") or [] if i]
+    if concepts:
+        lines.append("- concepts: " + "; ".join(concepts))
+    roles = _role_line(provides.get("roles"))
+    if roles:
+        lines.append("- roles (bind them all): " + roles)
     if card.get("requires"):
-        lines.append("- also import: " + ", ".join(str(r) for r in card["requires"]))
+        lines.append("- brings with it: " + ", ".join(str(r) for r in card["requires"]))
     if card.get("use"):
-        lines.append(f"- packs[] entry: {card['use']}")
-    if card.get("limit"):
-        lines.append(f"- limit: {card['limit']}")
+        lines.append(f"- add to the model root: {model_fragment(card['use'])}")
+    limit = str(card.get("limit") or "")
+    if limit and not limit.startswith("no limit"):
+        lines.append(f"- limit: {_one_line(limit, CATALOG_LIMIT_CHARS)}")
     return "\n".join(lines)
 
 
-def pack_catalog_text(catalog: dict | None, ask: str | None = None, cards: dict[str, dict] | None = None) -> str:
-    """The "Pack catalog" section of the briefing, made from the NPR catalog's own entries (never typed by hand):
-    one line per pack -- id, version, one sentence -- and the coordinate pattern once. "" when there is no catalog.
-    With `ask` and a catalog bigger than CATALOG_FULL_LIST_MAX, only the packs that fit the request are listed (D-8),
-    with the roles to bind spelled out; when nothing fits, or the catalog is small, the whole list is shown as before."""
+def _entry_card(entry: dict) -> dict:
+    """The catalog's own entry in a card's shape, for a pack whose card could not be read."""
+    description = re.sub(r"^(Built-in )?NPDev [\w -]*?\b(pack|model|tables)\b:?\s*", "", str(entry.get("description") or ""))
+    return {"id": entry["pack"], "version": entry.get("version"), "need": _one_line(description.split(". ")[0], 90).rstrip("."),
+            "provides": {"concepts": entry.get("concepts"), "roles": entry.get("roles")},
+            "use": json.dumps({"from": entry["from"]}), "requires": entry.get("needs")}
+
+
+# D-8: what a chat AI must do with a pack besides naming it; the one thing it forgot was binding the roles.
+CHOSEN_RULES = (
+    "To use a pack, add its \"add to the model root\" line to your model: the `packs` entry goes in your `packs[]` (copy "
+    "`from` exactly; a pack not listed here does not exist) and its `provides` is merged into your one `provides`, next to "
+    "`packs` and never inside it. Replace every <YourRole> with one of your own roles: every role listed must be bound. "
+    "Name a pack's concept `<pack>::<Name>`, exactly as listed, and give it access in a role's `concepts` "
+    "(`\"contacts::Address\": [\"read\"]`) or an `access` block. NPDev adds the packs a pack needs.")
+
+
+def pack_catalog_text(catalog: dict | None, ask: str | None = None, cards: dict[str, dict] | None = None,
+                      completes: bool = False) -> str:
+    """The "Pack catalog" section of the briefing, made from the NPR catalog's own entries (never typed by hand). "" when
+    there is no catalog.
+
+    With `ask` and a catalog bigger than CATALOG_FULL_LIST_MAX, only the packs that fit the request are shown (D-8), one
+    entry each (`card_text`). Otherwise, or when nothing fits, the whole catalog, one line a pack. `completes` is true for
+    the relay, which adds the packs a pack needs to the answer itself; any other reader must import them."""
     entries = [e for e in (catalog or {}).get("packs") or [] if isinstance(e, dict) and e.get("pack") and e.get("from")]
     if not entries:
         return ""
-    all_entries = entries
-    picked = []
     if ask and len(entries) > CATALOG_FULL_LIST_MAX:
-        picked = select_catalog_entries(entries, ask)
-        if picked:
-            entries = picked
+        best = best_catalog_entries(entries, ask)
+        if best:
+            return _chosen_section(best, entries, cards or {}, completes)
     repo = str((catalog or {}).get("repository") or "").rstrip("/")
     repo = repo[:-4] if repo.endswith(".git") else repo
-    lines = ["## Pack catalog", "",
-             (("Packs chosen for this request (" + str(len(all_entries)) + " exist; these are the ones that fit it). ")
-              if picked else "") + CATALOG_DIRECTIVE, "",
+    needs_rule = ("NPDev adds the packs a pack needs." if completes else
+                  "A pack marked `[also import: ...]` only works when every pack named there is in your `packs[]` too.")
+    lines = ["## Pack catalog", "", CATALOG_DIRECTIVE, "",
              "Packs you MAY import (`packs[]`, see the contract above). Copy the `from` coordinate exactly; a pack not "
-             "listed here does not exist. A pack marked `[also import: ...]` only works when every pack named there is "
-             "in your `packs[]` too. The checker enforces three more rules on imported packs: (1) name a pack's concept "
-             "exactly as listed after `concepts:`, written `<pack>::<Name>` - never invent one from the description; (2) every "
-             "role listed after `roles:` must be bound in your `provides.roleBindings` (name -> one of your own roles), all "
+             "listed here does not exist. " + needs_rule + " The checker enforces three more rules on imported packs: "
+             "(1) name a pack's concept exactly as listed after `concepts:`, written `<pack>::<Name>` - never invent one "
+             "from the description; (2) every role listed after `roles:` must be bound in your `provides.roleBindings` "
+             "(name -> one of your own roles; `provides` is a key of the model itself, never of a `packs[]` entry), all "
              "in the same answer; (3) every imported concept needs an access rule: add it to one of your roles' `concepts` "
              "(`\"concepts\": {\"contacts::Address\": [\"read\"]}`) or give it an `access` block.", ""]
     pattern_ok = []
@@ -212,30 +281,39 @@ def pack_catalog_text(catalog: dict | None, ask: str | None = None, cards: dict[
         description = " ".join(str(entry.get("description") or "").split())
         description = re.sub(r"^(Built-in )?NPDev [\w -]*?\b(pack|model|tables)\b:?\s*", "", description)  # boilerplate lead
         description = description.split(". ")[0].rstrip(".")  # the first sentence is the one-liner
-        description = description if len(description) <= 90 else description[:87].rstrip() + "..."
+        description = _one_line(description, 90)
         regular = repo and entry["from"] == f"git+{repo}.git//packs/{entry['pack']}@{entry['pack']}-{entry.get('version')}"
         pattern_ok.append(bool(regular))
         marks = ""
-        # REG-332: `needs` -- a pack's own dependencies resolve only beside the model, so they must be imported too; `concepts`
-        # and `roles` -- the pack's REAL names, so a chat AI neither invents a concept nor misses a role to bind.
+        # REG-332: `concepts` and `roles` -- the pack's REAL names, so a chat AI neither invents a concept nor misses a
+        # role to bind; `needs` -- a pack's own dependencies resolve only beside the model.
         for key, label in (("needs", "also import"), ("concepts", "concepts"), ("roles", "roles")):
             names = [str(n) for n in entry.get(key) or [] if n]
-            if names:
+            if names and not (completes and key == "needs"):
                 marks += f" [{label}: {', '.join(names)}]"
         tail = marks + ("" if regular else f" -- from: `{entry['from']}`")
         lines.append(f"- {entry['pack']} {entry.get('version')}" + (f" - {description}" if description else "") + tail)
     if any(pattern_ok):
         lines += ["", f"Coordinate: `{{\"from\": \"git+{repo}.git//packs/<id>@<id>-<version>\"}}`"
                       + ("" if all(pattern_ok) else " (except where a line gives its own `from`)")]
-    if picked:
-        to_bind = [f"{e['pack']}: {', '.join(str(r) for r in e['roles'])}" for e in picked if e.get("roles")]
-        if to_bind:
-            lines += ["", "Roles you must bind in `provides.roleBindings` (pack: its roles, each to one of YOUR roles): "
-                          + "; ".join(to_bind)]
-        shown = [cards[str(e["pack"])] for e in sorted(picked, key=lambda e: str(e["pack"])) if cards and str(e["pack"]) in cards]
-        if shown:
-            lines += ["", "Cards of the chosen packs (what each one models, so you do not re-model it):", ""]
-            lines += [card_text(card) + "\n" for card in shown]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _chosen_section(best: list[dict], entries: list[dict], cards: dict[str, dict], completes: bool) -> str:
+    """The chosen packs and the ones they need, each printed once."""
+    chosen = with_needs(best, entries)
+    picked = {str(e["pack"]) for e in best}
+    rules = CHOSEN_RULES if completes else CHOSEN_RULES.replace(
+        "NPDev adds the packs a pack needs.", "A pack that \"brings\" others only works when each of those is in your `packs[]` too.")
+    lines = ["## Pack catalog", "",
+             f"Packs chosen for this request ({len(entries)} exist; these are the ones that fit it). {CATALOG_DIRECTIVE}", "",
+             rules, ""]
+    for entry in sorted(chosen, key=lambda e: (str(e["pack"]) not in picked, str(e["pack"]))):
+        pack = str(entry["pack"])
+        card = dict(cards.get(pack) or _entry_card(entry), requires=entry.get("needs"))
+        needed_by = None if pack in picked or not completes else next(
+            (str(other["pack"]) for other in chosen if pack in map(str, other.get("needs") or [])), None)
+        lines += [card_text(card, needed_by), ""]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -249,7 +327,7 @@ def with_pack_catalog(bundle: str, manifest: dict, ask: str | None = None) -> tu
         return bundle, manifest
     chosen = chosen_for_request(catalog, ask)
     cards = fetch_cards(cli._pack_catalog_url(None), [str(e["pack"]) for e in chosen]) if chosen else {}
-    section = pack_catalog_text(catalog, ask, cards)
+    section = pack_catalog_text(catalog, ask, cards, completes=True)
     if not section:
         return bundle, manifest
     text = bundle.rstrip("\n") + "\n\n" + section
@@ -760,15 +838,21 @@ def ingest(code: str, raw: str, *, source: str | None = None, round_number: int 
         raise RelayStageError("this conversation was closed")
     if not session["rounds"]:
         raise RelayStageError("this conversation has no prompt yet")
-    number = round_number or len(session["rounds"])
     duplicate = _stored_duplicate(session, raw)
     if duplicate is not None:
         return duplicate
+    number = answer_round(session, round_number)
+    further = number != (round_number or len(session["rounds"]))   # the round asked for already holds an answer
     result = ri.ingest_text(raw, session=session["code"], expected_round=number, policy=ri.load_policy(),
                             phase=session["phase"])
     _quiet_watch_misfire(source, result)
     for finding in pre_findings or []:
         result["findings"].append(finding)
+    if further:   # opened before anything is written: the checks below keep their files in the round's folder
+        if result["outcome"] in rs.NOT_AN_ANSWER:
+            number = len(session["rounds"])
+        else:
+            rs.add_answer_round(session)
     if result["outcome"] == ri.PARSED:
         _after_parsed(session, number, result)
     _attach_next(session, number, result)
@@ -779,6 +863,16 @@ def ingest(code: str, raw: str, *, source: str | None = None, round_number: int 
         kind = "fresh-chat" if nxt.get("messageId") in ("GOING_IN_CIRCLES", "LIMIT_REACHED") else "same-chat"
         rs.add_round(session, nxt["prompt"], kind)
     return result
+
+
+def answer_round(session: dict, round_number: int | None = None) -> int:
+    """The round the next answer is filed under: the latest (or the one named) while it still waits for one, else a new
+    one. WHY (2027-01-01 external AI test): the person asked the same chat for one more change after applying, and the
+    answer was stored as that applied round again, over its files."""
+    number = round_number or len(session["rounds"])
+    if 1 <= number <= len(session["rounds"]) and session["rounds"][number - 1].get("outcome"):
+        return len(session["rounds"]) + 1
+    return number
 
 
 WATCH_SOURCES = ("clipboard-watch", "downloads-watch")
@@ -857,6 +951,7 @@ def _after_parsed(session: dict, number: int, result: dict) -> None:
     if fixes:
         text = json.dumps(fixed, indent=2, ensure_ascii=False) + "\n"
         entry["content"], entry["bytes"], entry["sha256"] = text, len(text.encode("utf-8")), _sha256(text)
+    fixed = _complete_answer(session, result, entry, fixed)
     import npdev_relay_files as files_mod
 
     _, unsupported = files_mod.answer_files(result)
@@ -894,11 +989,83 @@ def _after_parsed(session: dict, number: int, result: dict) -> None:
     if report.get("status") == "failed":
         result["outcome"] = "NEEDS_FIX"
         result["errorLines"] = validation_lines(report)
-        hint = _unbound_roles_hint(model_path, fixed, result["errorLines"])
-        if hint:
-            result["errorLines"].append(hint)
+        hint = _role_question(result) or _unbound_roles_hint(model_path, fixed, result["errorLines"])
+        result["errorLines"] += [line for line in (hint, _added_pack_note(result)) if line]
         return
     finish_ready(session, number, result, entry)
+
+
+def _catalog_for_completion():
+    """The public pack catalog (fetched, else the cached copy), or None: completing an answer is never why it fails."""
+    try:
+        cli = _cli_module()
+        return cli._load_pack_catalog(cli._pack_catalog_url(None), refresh=True)[0]
+    except Exception:  # noqa: BLE001 -- offline with nothing cached: the answer is checked as the AI sent it
+        return None
+
+
+def _complete_answer(session: dict, result: dict, entry: dict, model: dict) -> dict:
+    """What NPDev adds to an app answer before anything checks it (npdev_relay_complete): the packs the imported ones
+    need, the pack roles the app declares under the same name and, for a new app whose records belong to a person,
+    accounts. Each addition is a finding, and the preview says it. Returns the model that goes on."""
+    import npdev_relay_authoring as authoring
+    import npdev_relay_complete as complete
+
+    create = session.get("intent") == "create"
+    others = [f["content"] for f in result["files"] if f.get("status") == "allowed" and isinstance(f.get("content"), str)
+              and str(f.get("path")).startswith(("fragments/", "contexts/"))]
+    packs = model.get("packs")
+    remote = isinstance(packs, list) and any(isinstance(p, dict) and p.get("from") for p in packs)
+    catalog = _catalog_for_completion() if remote else None
+    completed, findings = model, []
+    if catalog is not None:
+        current = None if create else authoring.resolve_model_path(session.get("appDir"))
+        completed, findings = complete.complete_packs(model, catalog, current.parent if current else None,
+                                                      complete.declared_roles(others))
+    if create:
+        completed, identity, accounts = complete.sign_in(completed, others, catalog, _cli_module().repo_root())
+        findings = findings + accounts
+        if identity is not None:  # NPDev's own copy of its identity pack, written beside the model like the lock
+            result["files"] = [f for f in result["files"] if f.get("path") != complete.IDENTITY_FILE] + [
+                {"path": complete.IDENTITY_FILE, "status": "generated", "reason": None, "kind": "json",
+                 "labelSource": None, "fenced": False, "repairs": [], "bytes": len(identity.encode("utf-8")),
+                 "sha256": _sha256(identity), "content": identity}]
+    result["findings"].extend(findings)
+    if completed is not model:
+        text = json.dumps(completed, indent=2, ensure_ascii=False) + "\n"
+        entry["content"], entry["bytes"], entry["sha256"] = text, len(text.encode("utf-8")), _sha256(text)
+    return completed
+
+
+def _added_pack_note(result: dict) -> str | None:
+    """A failed answer whose errors name concepts of a pack NPDev added: tell the AI where they came from and that who
+    may see them is still to be said. NPDev grants no access by itself."""
+    errors = " ".join(str(line) for line in result.get("errorLines") or [])
+    added = [f["detail"] for f in result.get("findings") or [] if f.get("code") == "pack-added"
+             and f"{f['detail']['pack']}::" in errors]
+    if not added:
+        return None
+    why = "; ".join(f"{d['pack']} (because {d['neededBy']} needs it)" for d in added)
+    return (f"packs[] - NPDev added the pack(s) {why}. Their records are yours to open: list each concept in one of your "
+            "roles' `concepts` (\"<pack>::<Name>\": [\"read\", \"create\", \"update\"]) - ask the person if you are not "
+            "sure who may see them")
+
+
+def _role_question(result: dict) -> str | None:
+    """A failed answer whose imported packs give roles the app has no namesake for: one line naming all of them, and
+    saying that which of the app's roles each is belongs to the person. NPDev never picks an administrator."""
+    if not any(_UNBOUND_ROLE_MARK in str(line) for line in result.get("errorLines") or []):
+        return None
+    open_roles: dict[str, list[str]] = {}
+    for finding in result.get("findings") or []:
+        if finding.get("code") == "pack-role-unbound":
+            open_roles.setdefault(finding["detail"]["pack"], []).append(finding["detail"]["role"])
+    if not open_roles:
+        return None
+    listed = "; ".join(f"{pack}: {', '.join(roles)}" for pack, roles in sorted(open_roles.items()))
+    return (f"provides.roleBindings - the imported packs give roles your app does not have under the same name ({listed}). "
+            "Bind ALL of them to your own roles in this one answer. Which of your roles each one is, is the person's "
+            "decision (NPDev does not pick an administrator): ask if you are not sure")
 
 
 def _add_code_warnings(session: dict, result: dict) -> None:
@@ -1237,6 +1404,7 @@ def finish_ready(session: dict, number: int, result: dict, model_entry: dict) ->
     if outcome["preview"] is not None:
         import npdev_relay_preview_pt as preview_pt  # the sentences in the person's language; codes and params stay
 
+        authoring.add_completion_notes(outcome["preview"], result["findings"])
         result["preview"] = preview_pt.localize_preview(outcome["preview"], session.get("language"))
     if outcome["errors"]:
         result["errorLines"] = list(outcome["errors"])

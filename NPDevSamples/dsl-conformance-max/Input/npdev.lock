@@ -2,8 +2,8 @@
   "schemaVersion" : "npdev-lock.v1",
   "packs" : {
     "approvals" : {
-      "resolvedVersion" : "3.0.0",
-      "digest" : "sha256:f67f3cf3cc700b1d5942e1aa2e0abde42c71358af96063118cdf0bda9f3ecc5f",
+      "resolvedVersion" : "4.0.0",
+      "digest" : "sha256:0db0902caa2e850dcbd5470452281b4bf9e0b1ba58fb95d5e5adcd5ae5870c74",
       "sourcePath" : "packs/approvals/pack.json"
     },
     "conformance" : {

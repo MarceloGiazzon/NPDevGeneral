@@ -1,0 +1,47 @@
+{
+  "description": "The business tier: six fixed plain-language requests, scored by what the generated app DOES. The checks are in scripts/ai/bench/business.py; run with scripts/ai/bench/run_business.py. Fixed: changing a request or a behaviour changes what every earlier score meant.",
+  "cases": [
+    {
+      "id": "business-001",
+      "title": "Dog grooming salon with a shop",
+      "language": "English",
+      "file": "business-001-grooming-shop.json",
+      "behaviours": 11
+    },
+    {
+      "id": "business-002",
+      "title": "Neighbourhood shop",
+      "language": "Portuguese (Brazil)",
+      "file": "business-002-small-shop.json",
+      "behaviours": 9
+    },
+    {
+      "id": "business-003",
+      "title": "Physiotherapy appointments",
+      "language": "English",
+      "file": "business-003-appointments.json",
+      "behaviours": 5
+    },
+    {
+      "id": "business-004",
+      "title": "Vacation requests",
+      "language": "Portuguese (Brazil)",
+      "file": "business-004-leave-requests.json",
+      "behaviours": 7
+    },
+    {
+      "id": "business-005",
+      "title": "Team to-do lists",
+      "language": "English",
+      "file": "business-005-todo-lists.json",
+      "behaviours": 7
+    },
+    {
+      "id": "business-006",
+      "title": "Bicycle repair shop",
+      "language": "English",
+      "file": "business-006-repair-shop.json",
+      "behaviours": 10
+    }
+  ]
+}

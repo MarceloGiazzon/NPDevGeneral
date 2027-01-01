@@ -57,9 +57,21 @@ class LinesAndCards(unittest.TestCase):
         self.assertIn("salesRep -> writes Lead; reads Lead", card["provides"]["roles"])
         self.assertIn("boss -> reads Lead", card["provides"]["roles"])
         self.assertIn("NPR.git//packs/leads@leads-1.0.0", card["use"])
-        self.assertIn('"salesRep": "<YourRole>"', card["use"])
+        self.assertEqual(json.loads(card["use"])["provides"]["roleBindings"]["salesRep"], "<YourRole>")
         self.assertEqual(card["limit"], "does not de-duplicate")
         self.assertLessEqual(card["budgetTokens"], cat.CARD_TOKENS)
+
+    def test_the_use_line_is_a_model_root_fragment_with_provides_outside_packs(self):
+        # the contract: a packs[] entry takes `from`/`as` only, `provides` is a root key. An AI copies the card.
+        import npdev_jsonschema
+        schema = json.loads((REPO / "NPDevContract" / "schemas" / "model.schema.json").read_text(encoding="utf-8"))
+        card, _ = cat.build_card(_entry())
+        use = json.loads(card["use"])
+        self.assertEqual(sorted(use), ["packs", "provides"])
+        for entry in use["packs"]:
+            self.assertEqual(npdev_jsonschema.validate({"$ref": "#/$defs/packRef", "$defs": schema["$defs"]}, entry), [])
+        plain, _ = cat.build_card(_entry({"pack": "things", "version": "1.0.0", "description": "Things.", "concepts": []}))
+        self.assertEqual(sorted(json.loads(plain["use"])), ["packs"])
 
     def test_use_line_binds_the_roles_of_required_packs_transitively(self):
         # composition refuses an unbound role of ANY pack in the graph, one per validator round (clinic bench 2026-11-27)
@@ -74,9 +86,10 @@ class LinesAndCards(unittest.TestCase):
         self.assertEqual(cat.transitive_needs(top, by_id), (["midUser", "personManager", "personStaff", "topUser"], ["payProvider"]))
         card, why = cat.build_card(top, by_id)
         self.assertIsNone(why)
+        provides = json.loads(card["use"])["provides"]
         for token in ("topUser", "midUser", "personManager", "personStaff"):
-            self.assertIn(f'"{token}": "<YourRole>"', card["use"])
-        self.assertIn('"capabilities": ["payProvider"]', card["use"])
+            self.assertEqual(provides["roleBindings"][token], "<YourRole>")
+        self.assertEqual(provides["capabilities"], ["payProvider"])
         # the card's own role list stays the pack's own roles (the budget is for what the pack provides)
         self.assertEqual([r.split(" ")[0] for r in card["provides"]["roles"]], ["topUser"])
         # a requirement cycle must terminate

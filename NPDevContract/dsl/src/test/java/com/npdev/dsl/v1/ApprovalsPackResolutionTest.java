@@ -55,6 +55,21 @@ class ApprovalsPackResolutionTest {
         return new JsonModelParser().parse(resolvedSource);
     }
 
+    /** An outside AI copied a published card's `provides` into the packs[] entry: say that, not "role not declared". */
+    @Test
+    void providesInsideAPacksEntryIsRefusedByName() {
+        String provides = "\"provides\": { \"roleBindings\": { \"approver\": \"MANAGER\" } }";
+        List<String> misplaced = List.of(
+                MODEL_WITH_BINDINGS.replace("\"as\": \"approvals\" }", "\"as\": \"approvals\", " + provides + " }"),
+                // the shape the AI sent: a remote entry. Refused before anything is fetched.
+                MODEL_WITH_BINDINGS.replace("\"$ref\": \"packs/approvals/pack.json\", \"as\": \"approvals\" }",
+                        "\"from\": \"git+https://example.invalid/x.git//packs/approvals@approvals-1.0.0\", " + provides + " }"));
+        for (String model : misplaced) {
+            Exception refused = assertThrows(Exception.class, () -> parse(model));
+            assertTrue(refused.getMessage().contains("'provides' is a key of the model itself"), refused.getMessage());
+        }
+    }
+
     @Test
     void builtInApprovalsPackCompilesWithItsRolesBoundToTheAppsOwn() throws Exception {
         ModelAst ast = parse(MODEL_WITH_BINDINGS);

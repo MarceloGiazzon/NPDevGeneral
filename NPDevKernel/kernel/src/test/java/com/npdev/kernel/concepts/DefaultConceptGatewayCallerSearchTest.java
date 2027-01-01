@@ -110,9 +110,11 @@ class DefaultConceptGatewayCallerSearchTest {
                 .forCaller("", List.of()));
         assertEquals(List.of("a", "b"), ids(sorted));
         assertFalse(sorted.items().get(0).data().containsKey("token"));
-        // without a caller search (a procedure, a flow) the model's own filter on it keeps working
-        assertEquals(1, run("Item", new ConceptQuery(
-                List.of(ConceptQuery.Filter.eq("token", "zzz-secret")), List.of(), 0, 20)).total());
+        // the application's own query (a procedure step) keeps filtering on it; a person's does not
+        ConceptQuery own = new ConceptQuery(
+                List.of(ConceptQuery.Filter.eq("token", "zzz-secret")), List.of(), 0, 20);
+        assertEquals(1, AuthoredWrites.run(() -> run("Item", own)).total());
+        assertEquals(0, run("Item", own).total());
     }
 
     @Test

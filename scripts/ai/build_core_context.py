@@ -49,8 +49,10 @@ CANONICAL_SCHEMA = Path("NPDevContract") / "schemas" / "model.schema.json"
 # what is needed.
 GOLDEN_SAMPLES = [
     "golden-contact-intake",
-    "golden-expense-approval",
+    "golden-shop",
     "simple-workorder-workflow",
+    # a flow that waits for an event; only the full bundle has room for it (core-context-compact.json)
+    "golden-expense-approval",
 ]
 
 # Optional 2-4 line lead-in printed above a golden example: what it teaches that the others do not.

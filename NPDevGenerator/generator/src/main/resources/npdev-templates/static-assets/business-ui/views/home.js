@@ -50,9 +50,10 @@
       return !known || known.list !== false;
     }
 
-    // A count the person has filtered or saved-viewed is not "how many there are": the tile shows a dash instead.
+    // A count the person has filtered or saved-viewed, or the count of a ready list, is not "how many there are": the
+    // tile shows a dash instead.
     function hasFilter(panel) {
-      if (panel.filter || panel.activeViewToken) { return true; }
+      if (panel.filter || panel.activeViewToken || panel.readyList) { return true; }
       var filters = panel.columnFilters || {};
       return Object.keys(filters).some(function (key) { return filters[key] && filters[key].value; });
     }

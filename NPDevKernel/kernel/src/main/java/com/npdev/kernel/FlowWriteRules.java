@@ -1,5 +1,6 @@
 package com.npdev.kernel;
 
+import com.npdev.kernel.concepts.AuthoredWrites;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptRowRules;
 import com.npdev.kernel.concepts.ConceptSemanticDecision;
@@ -49,6 +50,7 @@ final class FlowWriteRules {
             FlowStepDefinition step,
             List<Object> args,
             Map<String, Object> state,
+            Object input,
             ExecutionContext effective,
             int traceStepIndex,
             String correlationId
@@ -65,10 +67,16 @@ final class FlowWriteRules {
         if (gateway != null && concept != null && !concept.isBlank()) {
             String tenantId = CapabilityInvoker.flowStateTenantId(state);
             String actorId = CapabilityInvoker.flowStateActorId(state);
+            ConceptGateway target = gateway;
+            java.util.function.Supplier<Optional<FlowWritePreview>> ask = () -> target.previewFlowWrite(
+                    concept, stringKeys(payload), write.isUpdate(), tenantId,
+                    actorId == null ? null : ExecutionContext.of(tenantId, actorId),
+                    FlowActor.stepContext(state, effective));
             try {
-                preview = gateway.previewFlowWrite(concept, stringKeys(payload), write.isUpdate(), tenantId,
-                        actorId == null ? null : ExecutionContext.of(tenantId, actorId),
-                        FlowActor.stepContext(state, effective));
+                // A record may start in any declared state when the model decided that state, not the caller.
+                preview = write.modelState() != null && write.modelState().decided(payload, input)
+                        ? AuthoredWrites.run(ask)
+                        : ask.get();
             } catch (RuntimeException failure) {
                 // Never dispatch a write that could not be judged.
                 return new Verdict(args, List.of(), List.of(), CapabilityResult.failure(
@@ -92,6 +100,15 @@ final class FlowWriteRules {
         boolean skipsExisting = CapabilityInvoker.onlyAddsARow(step);
         if (next.row() == null || (skipsExisting && next.rowExists())) {
             return Verdict.proceed(args); // nothing will be written; the write says so itself
+        }
+        // A create never writes over a record: the store would take a taken id as an update of that record. Worded as
+        // a duplicate, so ifExists, errorTarget and the REST answer (409) handle it as the store's own refusal.
+        if (write.isCreate() && next.rowExists()) {
+            return new Verdict(args, List.of(), List.of(), CapabilityResult.failure(
+                    "CAPABILITY_CONTRACT_UNIQUE_VIOLATION",
+                    "Unique constraint violated: another " + concept + " record already has this id",
+                    CapabilityErrorKind.CONTRACT,
+                    Map.of("concept", concept, "field", "id")));
         }
         ConceptSemanticDecision transition = next.transitionRefusal();
         if (transition != null) {

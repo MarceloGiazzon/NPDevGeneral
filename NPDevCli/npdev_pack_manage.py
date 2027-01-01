@@ -115,6 +115,36 @@ def _imported_ids(model_path: Path, packs: list, entries: list[dict]) -> set[str
     return ids
 
 
+class MissingNeed(Exception):
+    """The catalog does not hold a pack that `owner` needs."""
+
+    def __init__(self, owner: str, need: str):
+        super().__init__(f"{owner!r} needs the pack {need!r}, which is not in the catalog")
+        self.owner, self.need = owner, need
+
+
+def needed_packs(pack: str, by_id: dict, have, local=lambda need: False) -> list[str]:
+    """Every pack that catalog pack `pack` builds on, directly or not, dependencies first, leaving out what `have` already
+    names and what `local(id)` finds beside the model. Raises MissingNeed. Shared by `pack add` and the browser-AI relay."""
+    order: list[str] = []
+    visited = {pack}
+
+    def visit(owner: str) -> None:
+        for need in map(str, by_id[owner].get("needs") or []):
+            if need in visited:
+                continue
+            visited.add(need)
+            if need in have or local(need):
+                continue
+            if not by_id.get(need, {}).get("from"):
+                raise MissingNeed(owner, need)
+            visit(need)
+            order.append(need)
+
+    visit(pack)
+    return order
+
+
 def add_needs(cli, model_path: Path, pack: str, args: argparse.Namespace) -> list[str]:
     """Import into the model every pack that catalog pack `pack` builds on, directly or not, dependencies first, and return
     their ids. A pack's own packs[] resolves only among the model's imports or beside the model, never from the catalog, so
@@ -134,22 +164,10 @@ def add_needs(cli, model_path: Path, pack: str, args: argparse.Namespace) -> lis
     if pack not in by_id or not isinstance(packs, list):
         return []
     have = _imported_ids(model_path, packs, entries)
-    order: list[str] = []
-    visited = {pack}
-
-    def visit(owner: str) -> None:
-        for need in map(str, by_id[owner].get("needs") or []):
-            if need in visited:
-                continue
-            visited.add(need)
-            if need in have or (model_path.parent / "packs" / need / "pack.json").is_file():
-                continue
-            if not by_id.get(need, {}).get("from"):
-                raise cli.CliError(f"{owner!r} needs the pack {need!r}, which is not in the catalog. Nothing was added.")
-            visit(need)
-            order.append(need)
-
-    visit(pack)
+    try:
+        order = needed_packs(pack, by_id, have, lambda need: (model_path.parent / "packs" / need / "pack.json").is_file())
+    except MissingNeed as exc:
+        raise cli.CliError(f"{exc}. Nothing was added.") from None
     if order:
         model["packs"] = [*packs, *({"from": by_id[need]["from"]} for need in order)]
         model_path.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

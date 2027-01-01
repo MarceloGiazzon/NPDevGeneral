@@ -122,6 +122,6 @@ class BusinessUiCreateStateTest {
                 output.substring(output.lastIndexOf('\n') + 1));
         // The form uses them for a new record only: an existing one keeps every state to move to.
         assertTrue(app.contains("mode === \"create\" && Boolean(field.initialState) && !mayStartInAnyState()"), "create only");
-        assertTrue(app.contains("createInput(firstStateOnly ? onlyInitialState(field) : field, startsWith"), "used by the form");
+        assertTrue(app.contains("createInput(firstStateOnly ? onlyInitialState(field) : offered, startsWith"), "used by the form");
     }
 }

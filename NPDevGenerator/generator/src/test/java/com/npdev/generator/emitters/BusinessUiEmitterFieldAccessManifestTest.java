@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,11 +36,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * hand-built {@code CompiledField}.
  *
  * <p>These flags are declared-presence, not a per-request evaluation of the rule -- the rule may
- * reference the caller's role/tenant/row-owner (see {@code $user.roles == 'MANAGER'} below), none of
- * which generation time has. business-ui-app.mustache's {@code isFieldReadonlyByCondition} treats
- * {@code accessWriteScoped} as an unconditional read-only render precisely because it has no way to
- * evaluate the declared rule itself -- a courtesy, never a security control; the server enforces
- * regardless of what the generated UI renders.
+ * reference the caller's role/tenant/row-owner, none of which generation time has. What it does know
+ * is {@code accessWriteRoles}: the roles the write rule cannot be true without, so the screens lock the
+ * field only for someone holding none of them -- a courtesy, never a security control; the server
+ * enforces the whole rule regardless of what the generated UI renders.
  */
 class BusinessUiEmitterFieldAccessManifestTest {
 
@@ -79,6 +79,16 @@ class BusinessUiEmitterFieldAccessManifestTest {
                           "name": "bonusApproved",
                           "type": "boolean",
                           "access": { "write": "$user.roles == 'MANAGER'" }
+                        },
+                        {
+                          "name": "grade",
+                          "type": "string",
+                          "access": { "write": "$user.roles.contains('MANAGER') || $user.roles.contains('HR')" }
+                        },
+                        {
+                          "name": "note",
+                          "type": "string",
+                          "access": { "write": "employeeName == $user.id || $user.roles.contains('MANAGER')" }
                         }
                       ]
                     }
@@ -104,6 +114,9 @@ class BusinessUiEmitterFieldAccessManifestTest {
         assertAccessFlags(fields, "salary", true, true);
         assertAccessFlags(fields, "ssn", true, false);
         assertAccessFlags(fields, "bonusApproved", false, true);
+        assertEquals(List.of("MANAGER", "HR"), writeRoles(fields, "grade"));
+        assertEquals(null, writeRoles(fields, "note"), "a record may allow it, so nobody is locked out by role");
+        assertEquals(null, writeRoles(fields, "ssn"));
     }
 
     private static JsonNode fieldsOf(JsonNode manifest, String conceptName) {
@@ -113,6 +126,20 @@ class BusinessUiEmitterFieldAccessManifestTest {
             }
         }
         throw new AssertionError("concept '" + conceptName + "' not found in manifest: " + manifest);
+    }
+
+    private static List<String> writeRoles(JsonNode fields, String fieldName) {
+        for (JsonNode field : fields) {
+            if (fieldName.equals(field.path("name").asText())) {
+                if (!field.has("accessWriteRoles")) {
+                    return null;
+                }
+                List<String> roles = new java.util.ArrayList<>();
+                field.path("accessWriteRoles").forEach(role -> roles.add(role.asText()));
+                return roles;
+            }
+        }
+        throw new AssertionError("field '" + fieldName + "' not found");
     }
 
     private static void assertAccessFlags(JsonNode fields, String fieldName, boolean expectRead, boolean expectWrite) {

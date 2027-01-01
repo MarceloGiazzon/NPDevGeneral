@@ -75,6 +75,19 @@ class InMemoryPersistenceExistingRowTest {
                 entity(PersistenceCapabilityContract.WRITE_MODE_INSERT, "id", "live", "note", "x")));
     }
 
+    /** A form opened before a flow saved the row must be refused, whatever write mode the step used. */
+    @Test
+    void aPlainSaveOverARowMovesItsVersionPastWhatItHeld() {
+        store.save(new ConceptRecord("Ticket", "v", "a", Map.of("id", "v", "note", "original", "version", 4L)));
+
+        adapter.save("Ticket", entity(null, "id", "v", "note", "second"));
+        assertEquals(5L, ((Number) store.findById("a", "Ticket", "v").orElseThrow().data().get("version")).longValue());
+
+        // The version a step carries along from before (a copy of what it read) never moves the row back.
+        adapter.save("Ticket", entity(null, "id", "v", "note", "third", "version", 4L));
+        assertEquals(6L, ((Number) store.findById("a", "Ticket", "v").orElseThrow().data().get("version")).longValue());
+    }
+
     @Test
     void aCreateWithTheIdOfADeletedRowIsRefusedAndTheRowStaysDeleted() {
         assertTrue(refusal(entity(null, "id", "gone", "note", "x")).contains("PERSISTENCE_RECORD_DELETED"));

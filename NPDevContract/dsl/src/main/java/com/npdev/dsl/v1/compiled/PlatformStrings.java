@@ -54,6 +54,9 @@ public final class PlatformStrings {
         d.put("server.rule.refusedFields", "A rule does not allow these values. Check: {fields}.");
         d.put("server.rule.change", "A rule does not allow the change from {from} to {to}.");
         d.put("server.rule.changeFields", "A rule does not allow the change from {from} to {to}. Check: {fields}.");
+        d.put("server.rule.closed", "This record is {state}, a final state: only an administrator can change or delete it.");
+        d.put("server.rule.hiddenField", "{field} is not shown to you on every record, so it cannot be used to total or group records.");
+        d.put("server.rule.file", "{field} does not take this file. Upload the file again.");
         d.put("server.rule.notAllowed", "You are not allowed to change this from {from} to {to}.");
         d.put("server.rule.needs", "To change to {to}, fill in: {fields}.");
         d.put("server.rule.parent", "A rule of the related record ({parent}) does not allow this.");
@@ -105,6 +108,9 @@ public final class PlatformStrings {
         pt.put("server.rule.refusedFields", "Uma regra não permite estes valores. Confira: {fields}.");
         pt.put("server.rule.change", "Uma regra não permite a mudança de {from} para {to}.");
         pt.put("server.rule.changeFields", "Uma regra não permite a mudança de {from} para {to}. Confira: {fields}.");
+        pt.put("server.rule.closed", "Este registro está como {state}, um estado final: só um administrador pode alterá-lo ou excluí-lo.");
+        pt.put("server.rule.hiddenField", "{field} não aparece para você em todos os registros, então não pode ser usado para totalizar ou agrupar registros.");
+        pt.put("server.rule.file", "{field} não aceita este arquivo. Envie o arquivo novamente.");
         pt.put("server.rule.notAllowed", "Você não tem permissão para mudar de {from} para {to}.");
         pt.put("server.rule.needs", "Para mudar para {to}, preencha: {fields}.");
         pt.put("server.rule.parent", "Uma regra do registro relacionado ({parent}) não permite isto.");

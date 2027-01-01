@@ -108,6 +108,9 @@ TEMPLATES_PT = {
     "PACK_TEXTS_REWORDED": "{texts_text} (só rótulos ou textos de ajuda).",
     "PACK_BREAKING": "Esta versão remove ou muda algo em que os apps que já usam o pacote podem se apoiar: eles vão precisar de uma atualização.",
     "COULD_NOT_EXPRESS": "A IA não conseguiu fazer esta parte: {text}",
+    "PACK_ADDED": "O NPDev também incluiu o pacote {pack}, porque {needed_by} precisa dele.",
+    "PACK_ROLE_BOUND": "Quem tem o seu papel {appRole} recebe o que o pacote {pack} dá ao papel {role}.",
+    "ACCOUNTS_SIGN_IN": "As pessoas entram neste app com usuário e senha.",
 }
 
 

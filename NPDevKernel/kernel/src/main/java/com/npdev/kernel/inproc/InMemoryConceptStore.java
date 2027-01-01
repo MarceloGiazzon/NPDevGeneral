@@ -231,6 +231,11 @@ public final class InMemoryConceptStore implements ConceptStore {
      * a compare-and-swap request: it must match the currently-stored version (0 rows / no row =
      * conflict), and succeeds by storing {@code rowVersion + 1}. {@code synchronized} on this whole
      * method (like every other method here) makes the read-compare-write atomic for free.
+     *
+     * <p>A save over a live row writes the fields it carries and keeps the others, as the JDBC store's
+     * {@code UPDATE} of the written columns does; a field is emptied only by carrying it with no value.
+     * Replacing the row erased every field a writer was not shown (a sensitive one) or did not send.
+     * What is answered is what was written, never the kept fields.
      */
     @Override
     public synchronized ConceptRecord save(ConceptRecord record) {
@@ -247,13 +252,25 @@ public final class InMemoryConceptStore implements ConceptStore {
             }
             newVersion = record.rowVersion() + 1;
         }
-        ConceptRecord toStore = new ConceptRecord(
-                record.conceptName(), record.id(), record.tenantId(), record.data(), newVersion);
+        ConceptRecord toStore = new ConceptRecord(record.conceptName(), record.id(), record.tenantId(),
+                current == null ? record.data() : keepingUnwritten(current.data(), record.data()), newVersion);
         enforceUniqueIndexes(toStore, key);
         remember(key);
         records.put(key, toStore);
         softDeleted.remove(key);
-        return toStore;
+        return new ConceptRecord(
+                record.conceptName(), record.id(), record.tenantId(), record.data(), newVersion);
+    }
+
+    /** {@code written} laid over {@code stored}; field names match without case, as column names do. */
+    private static Map<String, Object> keepingUnwritten(Map<String, Object> stored, Map<String, Object> written) {
+        Map<String, Object> row = new LinkedHashMap<>(stored);
+        if (written != null) {
+            row.keySet().removeIf(kept -> !written.containsKey(kept)
+                    && written.keySet().stream().anyMatch(name -> name != null && name.equalsIgnoreCase(kept)));
+            row.putAll(written);
+        }
+        return row;
     }
 
     /**

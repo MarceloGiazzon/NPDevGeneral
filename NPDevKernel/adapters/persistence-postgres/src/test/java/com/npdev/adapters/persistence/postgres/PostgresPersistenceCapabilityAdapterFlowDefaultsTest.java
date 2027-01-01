@@ -243,16 +243,33 @@ class PostgresPersistenceCapabilityAdapterFlowDefaultsTest {
         assertEquals(9L, ((Number) column("lines", "version", "l-2")).longValue());
     }
 
+    /** A form opened before a flow saved the row must be refused, whatever write mode the step used. */
     @Test
-    void anOrdinarySaveOfAnExistingRowDoesNotTouchItsVersion() throws SQLException {
+    void anOrdinarySaveOfAnExistingRowMovesItsVersionPastWhatItHeld() throws SQLException {
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("INSERT INTO lines (id, sku, quantity, version) VALUES ('l-3', 'SKU-C', 2, 4)");
         }
 
         adapter.save("Line", Map.of("id", "l-3", "quantity", 8));
 
-        assertEquals(4L, ((Number) column("lines", "version", "l-3")).longValue());
+        assertEquals(5L, ((Number) column("lines", "version", "l-3")).longValue());
         assertEquals("SKU-C", column("lines", "sku", "l-3"));
+
+        // The version a step carries along from before (a copy of what it read) never moves the row back.
+        adapter.save("Line", Map.of("id", "l-3", "quantity", 9, "version", 4L));
+        assertEquals(6L, ((Number) column("lines", "version", "l-3")).longValue());
+    }
+
+    /** What the database said goes to the server log; the answer names the concept, never a table or a statement. */
+    @Test
+    void aDatabaseErrorAnswersWithoutItsSqlOrTableName() {
+        RuntimeException refused = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> adapter.save("Line", Map.of("id", "l-long", "sku", "x".repeat(500))));
+
+        String message = refused.getMessage();
+        assertTrue(message.contains("Line"), message);
+        assertTrue(!message.contains("SQL") && !message.contains("lines")
+                && !message.toUpperCase(java.util.Locale.ROOT).contains("INSERT"), message);
     }
 
     private long count(String table) throws SQLException {

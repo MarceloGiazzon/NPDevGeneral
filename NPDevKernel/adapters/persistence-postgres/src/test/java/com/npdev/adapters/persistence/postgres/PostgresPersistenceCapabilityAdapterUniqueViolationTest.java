@@ -38,7 +38,10 @@ class PostgresPersistenceCapabilityAdapterUniqueViolationTest {
                 () -> adapter.save("contact", record()));
 
         assertTrue(thrown.getMessage().contains("Unique constraint violated"), thrown.getMessage());
-        assertTrue(thrown.getMessage().contains("contacts"), thrown.getMessage());
+        // the concept, never the table or the database's own words
+        assertTrue(thrown.getMessage().contains("persisting contact:"), thrown.getMessage());
+        assertFalse(thrown.getMessage().contains("contacts"), thrown.getMessage());
+        assertFalse(thrown.getMessage().contains("SQL"), thrown.getMessage());
         assertInstanceOf(SQLException.class, thrown.getCause());
     }
 
