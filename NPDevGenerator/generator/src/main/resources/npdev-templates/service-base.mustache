@@ -909,7 +909,8 @@ public class {{entityName}}ServiceBase {
             throw new IllegalStateException("ConceptGateway is required for generated CRUD mutations.");
         }
         try {
-            conceptGateway.authorizeFlowWrite(conceptName, String.valueOf(id), payload, update, generatedCrudExecutionContext());
+            GeneratedCrudRuntimeSupport.judgingRestUpdate(() -> conceptGateway.authorizeFlowWrite(
+                    conceptName, String.valueOf(id), payload, update, generatedCrudExecutionContext()));
         } catch (ConceptGatewaySemanticException exception) {
             throw new GeneratedCrudRuntimeSupport.InvariantViolationException(List.of(
                     new GeneratedCrudRuntimeSupport.InvariantViolationDetail(

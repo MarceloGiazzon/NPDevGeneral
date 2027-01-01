@@ -696,8 +696,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
             }
             throw namedTwice;
         }
-        enforceRowWritable(requestContext, "CONCEPT_WRITE");
-        enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+        enforceWriteRules(requestContext, "CONCEPT_WRITE");
         if (previous.isEmpty() && !ExecutionContext.isSeeding(effectiveContext)
                 && store.findDeletedById(tenantId, request.conceptName(), request.id()).isPresent()) {
             // The rules saw no row, but the store would write over the soft-deleted one. The answer is the one an id
@@ -713,6 +712,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 requestContext,
                 ruleProfilesForWriteBeforeCommit(effectiveContext)
         );
+        if (previous.isPresent()) {
+            enforceFilledDefaults(requestContext, decision);
+        }
 
         // LNCH-16: expectedRowVersion is a compare-and-swap request; force explicitly opts out of
         // it even when a version was supplied (a flow declaring last-write-wins intent). Anything
@@ -1383,8 +1385,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 Optional.empty()
         );
         enforcePermission(effectiveContext, "concept.write", request.conceptName(), "CONCEPT_WRITE", request.id());
-        enforceRowWritable(requestContext, "CONCEPT_WRITE");
-        enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+        enforceWriteRules(requestContext, "CONCEPT_WRITE");
         enforceCreateState(requestContext, effectiveContext);
         ConceptSemanticDecision decision = runWriteSemantics(
                 requestContext,
@@ -1422,6 +1423,9 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 : store.findById(tenantId, conceptName, rowId).map(this::withDeclaredFieldNames);
         if (update && previous.isEmpty()) {
             return;
+        }
+        if (previous.isPresent()) {
+            written = withCompletedBlanks(conceptName, written, previous.get());
         }
         judgeFlowWrite(conceptName, rowId, tenantId, written, previous, effectiveContext);
     }
@@ -1481,7 +1485,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         } else {
             Map<String, Object> merged = new LinkedHashMap<>(previous.get().data());
             merged.putAll(written);
-            row = new LinkedHashMap<>(semanticPolicy.completeStoredRow(conceptName, merged));
+            row = new LinkedHashMap<>(semanticPolicy.completeStoredRow(conceptName, previous.get().data(), written));
             // The write carries what completing added (a derived value computed again), so what is judged is stored.
             for (Map.Entry<String, Object> entry : row.entrySet()) {
                 if (!Objects.equals(entry.getValue(), merged.get(entry.getKey()))) {
@@ -1533,8 +1537,56 @@ public final class DefaultConceptGateway implements ConceptGateway {
                 effectiveContext,
                 Optional.empty()
         ).withPreviousRecord(previous);
-        enforceRowWritable(requestContext, "CONCEPT_WRITE");
-        enforceFieldWriteAccess(requestContext, "CONCEPT_WRITE");
+        enforceWriteRules(requestContext, "CONCEPT_WRITE");
+    }
+
+    /**
+     * What a write is asked of the {@code access.write} rules: row scope, then field scope. A create is asked about the
+     * row as its own defaults will leave it ({@link ConceptGatewaySemanticPolicy#rowForCreateRules}), so an owner left
+     * out is the caller on every write path, as on the REST create; a value that was sent is judged as sent, and an
+     * empty text is no value. An update is asked about what it sends, then about the defaults it fills
+     * ({@link #enforceFilledDefaults}, {@link #withCompletedBlanks}).
+     */
+    private void enforceWriteRules(ConceptGatewayRequestContext requestContext, String action) {
+        if (requestContext.previousRecord().isPresent()) {
+            enforceRowWritable(requestContext, action);
+            enforceFieldWriteAccess(requestContext, action);
+            return;
+        }
+        Map<String, Object> createRow = semanticPolicy.rowForCreateRules(requestContext, parentReads());
+        if (!semanticPolicy.isRowWritable(requestContext.withData(createRow), store::findById)) {
+            denyRowScope(requestContext, action);
+        }
+        denyFields(requestContext, action, semanticPolicy.deniedWriteFields(requestContext, createRow));
+    }
+
+    /**
+     * The default pass of a save puts a field's default where the update left it blank or out. The rules asked before it
+     * did not see that value, so they are asked again with it.
+     */
+    private void enforceFilledDefaults(ConceptGatewayRequestContext requestContext, ConceptSemanticDecision decision) {
+        if (decision.defaultsApplied().isEmpty()) {
+            return;
+        }
+        Map<String, Object> written = new LinkedHashMap<>(requestContext.data());
+        decision.defaultsApplied().forEach(field -> written.put(field, decision.data().get(field)));
+        enforceWriteRules(requestContext.withData(written), "CONCEPT_WRITE");
+    }
+
+    /**
+     * A flow update's payload with each empty value replaced by what {@link ConceptGatewaySemanticPolicy#completeStoredRow}
+     * will put there on the way to the store ({@link #previewFlowWrite}).
+     */
+    private Map<String, Object> withCompletedBlanks(
+            String conceptName, Map<String, Object> written, ConceptRecord previous) {
+        Map<String, Object> completed = semanticPolicy.completeStoredRow(conceptName, previous.data(), written);
+        Map<String, Object> judged = new LinkedHashMap<>(written);
+        written.forEach((field, value) -> {
+            if (value == null || value instanceof CharSequence text && text.toString().isBlank()) {
+                judged.put(field, completed.get(field));
+            }
+        });
+        return judged;
     }
 
     /** The stored row under the declared field names, for one an in-process store kept as an older write spelled it. */
@@ -1603,7 +1655,10 @@ public final class DefaultConceptGateway implements ConceptGateway {
      * themselves in the request body; it never includes the field's previous or attempted value.
      */
     private void enforceFieldWriteAccess(ConceptGatewayRequestContext requestContext, String action) {
-        List<String> deniedFields = semanticPolicy.deniedWriteFields(requestContext);
+        denyFields(requestContext, action, semanticPolicy.deniedWriteFields(requestContext));
+    }
+
+    private void denyFields(ConceptGatewayRequestContext requestContext, String action, List<String> deniedFields) {
         if (deniedFields.isEmpty()) {
             return;
         }

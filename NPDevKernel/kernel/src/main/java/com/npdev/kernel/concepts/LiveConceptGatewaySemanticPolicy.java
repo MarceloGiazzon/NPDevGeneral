@@ -184,8 +184,9 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     }
 
     @Override
-    public java.util.Map<String, Object> completeStoredRow(String conceptName, java.util.Map<String, Object> row) {
-        return current().completeStoredRow(conceptName, row);
+    public java.util.Map<String, Object> completeStoredRow(
+            String conceptName, java.util.Map<String, Object> stored, java.util.Map<String, Object> written) {
+        return current().completeStoredRow(conceptName, stored, written);
     }
 
     @Override
@@ -237,5 +238,17 @@ public final class LiveConceptGatewaySemanticPolicy implements ConceptGatewaySem
     @Override
     public List<String> deniedWriteFields(ConceptGatewayRequestContext request) {
         return current().deniedWriteFields(request);
+    }
+
+    @Override
+    public java.util.Map<String, Object> rowForCreateRules(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return current().rowForCreateRules(request, parents);
+    }
+
+    @Override
+    public List<String> deniedWriteFields(
+            ConceptGatewayRequestContext request, java.util.Map<String, Object> createRow) {
+        return current().deniedWriteFields(request, createRow);
     }
 }

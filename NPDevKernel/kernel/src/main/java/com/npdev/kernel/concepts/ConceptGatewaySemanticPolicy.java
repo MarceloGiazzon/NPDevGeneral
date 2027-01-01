@@ -176,12 +176,15 @@ public interface ConceptGatewaySemanticPolicy {
     }
 
     /**
-     * A stored row with a write merged in, completed as a REST update completes it before its rules run: blank fields
-     * take their fixed default, a blank status the initial state, and derived values are computed again. Takes no
-     * counter: a {@code nextNumber()} default belongs to a create.
+     * A stored row with a write merged in, completed before its rules run: blank fields take their fixed default (a
+     * blank that the write leaves as it is stays), a blank status the initial state, and derived values are computed
+     * again. Takes no counter: a {@code nextNumber()} default belongs to a create.
      */
-    default java.util.Map<String, Object> completeStoredRow(String conceptName, java.util.Map<String, Object> row) {
-        return row;
+    default java.util.Map<String, Object> completeStoredRow(
+            String conceptName, java.util.Map<String, Object> stored, java.util.Map<String, Object> written) {
+        java.util.Map<String, Object> merged = new java.util.LinkedHashMap<>(stored);
+        merged.putAll(written);
+        return merged;
     }
 
     /** The tenant-scoped read {@link #takenUniqueFields} needs. */
@@ -315,6 +318,26 @@ public interface ConceptGatewaySemanticPolicy {
      */
     default Optional<String> resolveReferenceTarget(String conceptName, String fieldName) {
         return Optional.empty();
+    }
+
+    /**
+     * The row a CREATE's {@code access.write} rules are asked about: the data as sent, with the concept's own defaults
+     * put where a field was left blank, so an owner field that defaults to {@code $user.id} is the caller on every
+     * write path. A value that was sent is never replaced, and nothing is allocated or written here. The default
+     * returns the data as sent.
+     */
+    default java.util.Map<String, Object> rowForCreateRules(
+            ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        return request.data();
+    }
+
+    /**
+     * {@link #deniedWriteFields(ConceptGatewayRequestContext)} for a create whose rules read {@code createRow}
+     * ({@link #rowForCreateRules}). The fields judged are still only those the request sent.
+     */
+    default List<String> deniedWriteFields(
+            ConceptGatewayRequestContext request, java.util.Map<String, Object> createRow) {
+        return deniedWriteFields(request);
     }
 
     /**

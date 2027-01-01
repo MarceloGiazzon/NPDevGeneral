@@ -279,27 +279,31 @@ public class DataImportService {
         run.started();
         store.save(run);
         DataImportRunStore.RejectedCsv rejected = store.rejectedCsv(run.id());
+        // The terminal status is published LAST: a client that sees SUCCEEDED/FAILED/CANCELLED may read the
+        // rejected-rows file and expects it complete (the writer is buffered until close) and the upload gone.
+        DataImportRun.Status outcome = DataImportRun.Status.FAILED;
+        String message = "the import stopped before it finished";
         try (InputStream in = Files.newInputStream(file);
              ImportSourceReader reader = ImportSourceReader.open(in, definition.source())) {
             new DataImportEngine(definition, modelHolder.get(), gateway, context)
                     .run(reader, run, rejected, () -> store.save(run));
             if (run.cancelRequested.get()) {
-                run.finished(DataImportRun.Status.CANCELLED, "cancelled after " + run.read() + " row(s)");
+                outcome = DataImportRun.Status.CANCELLED;
+                message = "cancelled after " + run.read() + " row(s)";
             } else {
-                run.finished(DataImportRun.Status.SUCCEEDED, null);
+                outcome = DataImportRun.Status.SUCCEEDED;
+                message = null;
             }
         } catch (RuntimeException | IOException exception) {
             LOG.warn("data import {} ({}) failed", run.id(), definition.name(), exception);
-            run.finished(DataImportRun.Status.FAILED, exception.getMessage() == null
-                    ? exception.getClass().getSimpleName() : exception.getMessage());
+            outcome = DataImportRun.Status.FAILED;
+            message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
         } finally {
             try {
                 rejected.close();
             } catch (IOException ignored) {
                 // the run record below still says how many rows were rejected
             }
-            store.save(run);
-            live.remove(run.id());
             if (deleteAfter) {
                 try {
                     Files.deleteIfExists(file);
@@ -307,6 +311,9 @@ public class DataImportService {
                     // a leftover upload costs disk, not correctness
                 }
             }
+            run.finished(outcome, message);
+            store.save(run);
+            live.remove(run.id());
         }
     }
 

@@ -20,6 +20,7 @@ import com.npdev.kernel.KernelRunner;
 import com.npdev.kernel.concepts.ConceptFieldRules;
 import com.npdev.kernel.concepts.ConceptGateway;
 import com.npdev.kernel.concepts.ConceptGatewayOptimisticLockException;
+import com.npdev.kernel.concepts.EmptiedStaysEmpty;
 import com.npdev.kernel.concepts.ConceptRecord;
 import com.npdev.kernel.concepts.ConceptStoreOptimisticLockException;
 import com.npdev.kernel.concepts.UserScopedExpressions;
@@ -901,11 +902,22 @@ public final class GeneratedCrudRuntimeSupport {
     }
 
     /**
+     * The generated REST create and update ask the write rules before anything else. An update saves what the person
+     * emptied as empty, so the rules are asked about that ({@link EmptiedStaysEmpty}).
+     */
+    public static void judgingRestUpdate(Runnable judge) {
+        EmptiedStaysEmpty.run(() -> {
+            judge.run();
+            return null;
+        });
+    }
+
+    /**
      * REG-308: {@link #guardVersionConflict} for a gateway write; returns the row_version the write left
      * behind (null when none was asked for or the row carries none) so a later save can compare against it.
      */
     public static Long writeWithRowVersion(String conceptName, Object source, Long expectedRowVersion, Supplier<ConceptRecord> write) {
-        ConceptRecord saved = guardVersionConflict(conceptName, source, write);
+        ConceptRecord saved = guardVersionConflict(conceptName, source, () -> EmptiedStaysEmpty.run(write));
         return expectedRowVersion == null || saved == null ? null : saved.rowVersion();
     }
 
@@ -2660,8 +2672,8 @@ public final class GeneratedCrudRuntimeSupport {
             }
             Object explicitValue = readObjectValue(explicitSource, field.getName());
             if (!patchMode && explicitValue instanceof CharSequence asked && asked.toString().isBlank()
-                    && lifecycleInitialState(entity, field.getName()) != null) {
-                continue; // a create with a blank status names none: it starts in the initial state
+                    && (lifecycleInitialState(entity, field.getName()) != null || declaresDefault(field))) {
+                continue; // a blank in a create asks for the initial state or the default, as the write rules judge it
             }
             if (explicitValue != null && isBlankForNonText(entity, field, explicitValue)) {
                 // A blank is "no value": an update empties the field, a create treats it as not sent. It is never
@@ -2682,6 +2694,12 @@ public final class GeneratedCrudRuntimeSupport {
 
         applySchemaValueBehaviors(entity, values, allocateSequences, emptied);
         return values;
+    }
+
+    private static boolean declaresDefault(CompiledField field) {
+        CompiledSchema schema = field.getSchema();
+        return schema != null && (schema.getDefaultValue() != null
+                || schema.getDefaultExpression() != null && !schema.getDefaultExpression().isBlank());
     }
 
     /**

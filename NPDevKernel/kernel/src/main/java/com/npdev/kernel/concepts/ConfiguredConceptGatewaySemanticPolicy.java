@@ -359,15 +359,23 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         // B33: a parentField default reads a record the row already names, so it is filled before anything derives
         // from it.
         fillParentDefaults(concept, data, previousData, request, parents, defaults);
+        boolean update = request.previousRecord().isPresent();
         for (FieldDefinition field : concept.fields().values()) {
-            // REG-279: a defaultExpression fills a field when its row is CREATED. On an update the
-            // stored value is kept and the expression is not evaluated, so a nextNumber() identifier
-            // does not change (or burn a counter value) every time the row is saved again.
-            boolean keepStored = isBlankValue(data.get(field.name())) && hasText(field.defaultExpression())
-                    && !isBlankValue(previousData.get(field.name()));
+            // REG-279: a default fills a field when its row is CREATED. On an update a stored value is kept: for a
+            // defaultExpression when the write leaves the field blank or out (so a nextNumber() identifier does not
+            // change, or burn a counter value, on every save); for a literal default when the write leaves
+            // it out. Sent blank over a value, a literal default is still what the write asks for. A blank that the
+            // write leaves as it is (staysBlank) is not filled either.
+            boolean stays = update && staysBlank(previousData, data, field.name());
+            boolean defaulted = field.defaultValue() != null || hasText(field.defaultExpression());
+            boolean keepStored = isBlankValue(data.get(field.name()))
+                    && (stays && defaulted && !data.containsKey(field.name())
+                            || !isBlankValue(previousData.get(field.name()))
+                                    && (hasText(field.defaultExpression())
+                                            || field.defaultValue() != null && !data.containsKey(field.name())));
             if (keepStored) {
                 data.put(field.name(), previousData.get(field.name()));
-            } else if (isBlankValue(data.get(field.name()))) {
+            } else if (isBlankValue(data.get(field.name())) && !stays) {
                 Object defaultValue = field.defaultValue();
                 if (defaultValue == null && hasText(field.defaultExpression())
                         && !UserScopedExpressions.namesParentField(field.defaultExpression())) {
@@ -388,13 +396,16 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 }
             }
         }
-        // A reference the loop itself filled (from $user, say) is read now, and what derives from the value follows.
-        if (fillParentDefaults(concept, data, previousData, request, parents, defaults)) {
-            for (FieldDefinition field : concept.fields().values()) {
-                Object derivedValue = hasText(field.derivedExpression())
-                        ? evaluateValueExpression(field.derivedExpression(), data) : null;
-                if (derivedValue != null) {
-                    data.put(field.name(), derivedValue);
+        // A reference the loop itself filled (from $user, say) is read now.
+        fillParentDefaults(concept, data, previousData, request, parents, defaults);
+        // Derived once more: the fields are in no order, so one may have been computed before what it reads was filled.
+        for (FieldDefinition field : concept.fields().values()) {
+            Object derivedValue = hasText(field.derivedExpression())
+                    ? evaluateValueExpression(field.derivedExpression(), data) : null;
+            if (derivedValue != null) {
+                data.put(field.name(), derivedValue);
+                if (!derived.contains(field.name())) {
+                    derived.add(field.name());
                 }
             }
         }
@@ -424,6 +435,102 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         );
     }
 
+    /**
+     * The row the {@code access.write} rules of a create are asked about. It fills in the order of
+     * {@link #applyDefaultsAndDerivedValues(ConceptGatewayRequestContext, ParentRecordLookup)}, then the lifecycle's
+     * initial state; as there, an empty text is no value. One difference: a {@code nextNumber()} default is left blank,
+     * because asking must not use a number.
+     */
+    @Override
+    public Map<String, Object> rowForCreateRules(ConceptGatewayRequestContext request, ParentRecordLookup parents) {
+        ConceptDefinition concept = concept(request);
+        if (concept == null || request.previousRecord().isPresent() || !hasWriteRules(concept)
+                || ExecutionContext.isSeeding(request.executionContext())) {
+            return request.data();
+        }
+        Map<String, Object> row = new LinkedHashMap<>(request.data());
+        fillParentRuleDefaults(concept, row, request, parents);
+        for (FieldDefinition field : concept.fields().values()) {
+            if (isBlankValue(row.get(field.name()))) {
+                Object value = ruleDefault(field, row, request);
+                if (value != null) {
+                    row.put(field.name(), value);
+                }
+            }
+            deriveForRules(field, row);
+        }
+        // A reference filled just above (from $user, say) is read now, and what derives is computed once more.
+        fillParentRuleDefaults(concept, row, request, parents);
+        concept.fields().values().forEach(field -> deriveForRules(field, row));
+        LifecycleDefinition lifecycle = concept.lifecycle();
+        if (lifecycle != null && hasText(lifecycle.statusField()) && hasText(lifecycle.initialState())
+                && isBlankValue(row.get(lifecycle.statusField()))) {
+            row.put(lifecycle.statusField(), lifecycle.initialState());
+        }
+        return row;
+    }
+
+    private static boolean hasWriteRules(ConceptDefinition concept) {
+        return concept.access() != null && hasText(concept.access().write())
+                || concept.fields().values().stream()
+                        .anyMatch(field -> field.access() != null && hasText(field.access().write()));
+    }
+
+    /** The declared default of a create, or null; one that cannot be computed leaves the field blank, so rules refuse. */
+    private Object ruleDefault(
+            FieldDefinition field, Map<String, Object> row, ConceptGatewayRequestContext request) {
+        String expression = field.defaultExpression();
+        if (field.defaultValue() != null) {
+            return field.defaultValue();
+        }
+        if (!hasText(expression) || UserScopedExpressions.namesParentField(expression)
+                || NEXT_NUMBER_PATTERN.matcher(expression.trim()).matches()) {
+            return null;
+        }
+        try {
+            return UserScopedExpressions.referencesUser(expression)
+                    ? ValueExpressionEvaluator.evaluate(expression, row, request.executionContext())
+                    : evaluateFieldDefault(expression, row, request.tenantId());
+        } catch (RuntimeException noValue) {
+            return null;
+        }
+    }
+
+    private static void deriveForRules(FieldDefinition field, Map<String, Object> row) {
+        if (!hasText(field.derivedExpression())) {
+            return;
+        }
+        try {
+            Object derived = evaluateValueExpression(field.derivedExpression(), row);
+            if (derived != null) {
+                row.put(field.name(), derived);
+            }
+        } catch (RuntimeException noValue) {
+            // The write itself reports an expression that cannot be computed.
+        }
+    }
+
+    private boolean fillParentRuleDefaults(
+            ConceptDefinition concept,
+            Map<String, Object> row,
+            ConceptGatewayRequestContext request,
+            ParentRecordLookup parents) {
+        boolean filled = false;
+        for (FieldDefinition field : concept.fields().values()) {
+            if (field.defaultValue() != null || !UserScopedExpressions.namesParentField(field.defaultExpression())
+                    || !isBlankValue(row.get(field.name()))) {
+                continue;
+            }
+            Object value = evaluateParentDefault(concept.name(), field.defaultExpression(), row, request.tenantId(),
+                    request.executionContext(), parents);
+            if (value != null) {
+                row.put(field.name(), value);
+                filled = true;
+            }
+        }
+        return filled;
+    }
+
     /** True when at least one {@code parentField} default found a value. Same create/keep rules as the other defaults. */
     private boolean fillParentDefaults(
             ConceptDefinition concept,
@@ -436,6 +543,13 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         for (FieldDefinition field : concept.fields().values()) {
             if (field.defaultValue() != null || !UserScopedExpressions.namesParentField(field.defaultExpression())
                     || !isBlankValue(data.get(field.name())) || !isBlankValue(previousData.get(field.name()))) {
+                continue;
+            }
+            // A null sent back is still filled here: this write can be the one that names the parent.
+            boolean nullSentBack = data.containsKey(field.name()) && data.get(field.name()) == null
+                    && !EmptiedStaysEmpty.active();
+            if (request.previousRecord().isPresent() && !nullSentBack
+                    && staysBlank(previousData, data, field.name())) {
                 continue;
             }
             Object value = evaluateParentDefault(concept.name(), field.defaultExpression(), data, request.tenantId(),
@@ -1121,12 +1235,14 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     }
 
     @Override
-    public Map<String, Object> completeStoredRow(String conceptName, Map<String, Object> row) {
+    public Map<String, Object> completeStoredRow(
+            String conceptName, Map<String, Object> stored, Map<String, Object> written) {
+        Map<String, Object> data = new LinkedHashMap<>(stored);
+        data.putAll(written);
         ConceptDefinition concept = conceptsByName.get(normalizeKey(conceptName));
         if (concept == null) {
-            return row;
+            return data;
         }
-        Map<String, Object> data = new LinkedHashMap<>(row);
         LifecycleDefinition lifecycle = concept.lifecycle();
         if (lifecycle != null && hasText(lifecycle.statusField()) && hasText(lifecycle.initialState())
                 && isBlankValue(data.get(lifecycle.statusField()))) {
@@ -1138,7 +1254,8 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             changed = false;
             for (FieldDefinition field : concept.fields().values()) {
                 Object current = data.get(field.name());
-                Object next = isBlankValue(current) && field.defaultValue() != null ? field.defaultValue() : current;
+                Object next = isBlankValue(current) && field.defaultValue() != null
+                        && !staysBlank(stored, written, field.name()) ? field.defaultValue() : current;
                 if (hasText(field.derivedExpression())) {
                     Object derived = evaluateValueExpression(field.derivedExpression(), data);
                     next = derived != null ? derived : next;
@@ -1283,13 +1400,18 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
      */
     @Override
     public List<String> deniedWriteFields(ConceptGatewayRequestContext request) {
+        return deniedWriteFields(request, request.data());
+    }
+
+    @Override
+    public List<String> deniedWriteFields(ConceptGatewayRequestContext request, Map<String, Object> createRow) {
         ConceptDefinition concept = concept(request);
         if (concept == null || ExecutionContext.isSeeding(request.executionContext())) {
             return List.of();
         }
         Map<String, Object> incoming = request.data();
         Map<String, Object> previousData = request.previousRecord().map(ConceptRecord::data).orElse(Map.of());
-        Map<String, Object> subject = request.previousRecord().map(ConceptRecord::data).orElse(incoming);
+        Map<String, Object> subject = request.previousRecord().map(ConceptRecord::data).orElse(createRow);
         List<String> denied = new ArrayList<>();
         for (FieldDefinition field : concept.fields().values()) {
             if (field.access() == null || !hasText(field.access().write())) {
@@ -1473,6 +1595,20 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         } catch (NumberFormatException ignored) {
             return text;
         }
+    }
+
+    /**
+     * True when an update leaves this field's blank as it is, so no default goes over it: a stored empty text that the
+     * write leaves out, a stored blank that it sends back, or a field that the person emptied in a REST update
+     * ({@link EmptiedStaysEmpty}).
+     */
+    private static boolean staysBlank(Map<String, Object> stored, Map<String, Object> written, String field) {
+        Object was = stored.get(field);
+        if (!written.containsKey(field)) {
+            return was instanceof CharSequence && isBlankValue(was);
+        }
+        Object sent = written.get(field);
+        return isBlankValue(sent) && (EmptiedStaysEmpty.active() || Objects.equals(was, sent));
     }
 
     private static boolean isBlankValue(Object value) {

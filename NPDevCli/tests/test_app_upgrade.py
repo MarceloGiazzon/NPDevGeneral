@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -29,6 +30,16 @@ sys.path.insert(0, str(CLI_DIR))
 import npdev_app_upgrade  # noqa: E402
 import npdev_cli  # noqa: E402
 import npdev_jobs  # noqa: E402
+
+
+def _a_jar(content: str, library: bytes | None = None) -> bytes:
+    """A real (tiny) jar; `library` goes in stored, the way a Spring Boot jar holds its libraries."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", content)
+        if library is not None:
+            archive.writestr("BOOT-INF/lib/library.jar", library)
+    return out.getvalue()
 
 
 class FakeApp:
@@ -650,6 +661,64 @@ class InterruptedUpgradeTest(unittest.TestCase):
         self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
         self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
         self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), b"THEIR-JAR")
+
+    def _put_jar(self, content: bytes):
+        libs = self.app.root / "build" / "libs"
+        libs.mkdir(parents=True, exist_ok=True)
+        (libs / "FinalExec-0.1.0.jar").write_bytes(content)
+
+    def _script_rebuild(self, jar: bytes):
+        """What Build-NpdevApp.ps1 and its Build-App.ps1 leave: everything but data/ deleted and generated again, no
+        data/npdev-source.json written."""
+        for child in list(self.app.root.iterdir()):
+            if child.name not in ("data", "logs", "secrets"):
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
+        for folder, name, text in (("npdev-generated", "compiled-model.json", "their-model"),
+                                   ("_ops", "resolved-db-plan.json", "{}")):
+            (self.app.root / folder).mkdir()
+            (self.app.root / folder / name).write_text(text, encoding="utf-8")
+        self._put_jar(jar)
+
+    def _assert_their_rebuild_is_kept(self, theirs: bytes):
+        result = self._upgrade()
+        self.assertEqual(result["outcome"], "UPGRADED", result["diagnostics"])
+        self.assertIn("UNFINISHED_UPGRADE_KEPT", self._codes(result))
+        self.assertNotIn("PREVIOUS_VERSION_PUT_BACK", self._codes(result))
+        self.assertEqual((Path(result["backupDir"]) / "code" / "FinalExec-0.1.0.jar").read_bytes(), theirs)
+
+    def test_an_app_an_appgen_script_rebuilt_after_an_interrupted_build_is_kept(self):
+        self._interrupt("build")
+        theirs = _a_jar("theirs")
+        self._script_rebuild(theirs)
+        self._assert_their_rebuild_is_kept(theirs)
+
+    def test_an_app_an_appgen_script_rebuilt_after_an_interrupted_health_check_is_kept(self):
+        self._interrupt("boot")
+        theirs = _a_jar("theirs")
+        self._script_rebuild(theirs)
+        self._assert_their_rebuild_is_kept(theirs)
+
+    def test_the_whole_jar_of_the_upgrade_itself_is_not_taken_for_a_rebuild(self):
+        self._interrupt("build")
+        self._put_jar(_a_jar("the upgrade's own"))  # killed just after Gradle finished the jar
+        self.assertIn("PREVIOUS_VERSION_PUT_BACK", self._codes(self._next_run_fails_to_build()))
+
+    def test_a_script_rebuild_cut_off_while_compiling_is_not_kept(self):
+        self._interrupt("build")
+        nested = _a_jar("a library")
+        whole = _a_jar("theirs", nested)
+        self._script_rebuild(whole[:whole.index(nested) + len(nested)])  # ends like a jar: the nested one's end
+        self.assertIn("PREVIOUS_VERSION_PUT_BACK", self._codes(self._next_run_fails_to_build()))
+
+    def test_an_upgrade_of_an_earlier_npdev_left_no_mark_so_its_jar_is_not_taken_for_a_rebuild(self):
+        self._interrupt("build")
+        state_file = self._backups()[0] / "upgrade-state.json"
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        del state["marksBuild"]
+        state_file.write_text(json.dumps(state), encoding="utf-8")
+        (self.app.root / "_ops" / "upgrade-build.json").unlink()
+        self._put_jar(_a_jar("the earlier upgrade's own"))
+        self.assertIn("PREVIOUS_VERSION_PUT_BACK", self._codes(self._next_run_fails_to_build()))
 
     def _started_later(self, path: Path):
         after_the_upgrade = time.time() + 7200  # past the run's own deadline

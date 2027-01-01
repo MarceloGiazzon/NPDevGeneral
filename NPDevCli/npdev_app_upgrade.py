@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import filecmp
 import json
 import os
 import re
@@ -37,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 import npdev_monitor
@@ -140,12 +142,16 @@ def restore(app_root: Path, dest: Path, embedded: bool, data_root: Path | None =
 # --------------------------------------------------------------------------------------------
 # An upgrade that did not finish
 # --------------------------------------------------------------------------------------------
-def _write_state(dest: Path, phase: str, until: float = 0.0) -> None:
-    """Whole or not at all, and best effort: it must never be the reason an upgrade or a rollback fails."""
+def _write_state(dest: Path, phase: str, until: float = 0.0, marks_build: bool = False) -> None:
+    """Whole or not at all, and best effort: it must never be the reason an upgrade or a rollback fails.
+    `marks_build` says this upgrade leaves _BUILD_MARK where it generates; later writes keep saying so."""
     with contextlib.suppress(OSError):
+        before = npdev_monitor._read_json(dest / _STATE_FILE) or {}
+        state = {"schemaVersion": "npdev-upgrade-state.v1", "phase": phase, "until": until}
+        if marks_build or before.get("marksBuild"):
+            state["marksBuild"] = True
         part = dest / (_STATE_FILE + ".part")
-        part.write_text(json.dumps({"schemaVersion": "npdev-upgrade-state.v1", "phase": phase, "until": until}) + "\n",
-                        encoding="utf-8")
+        part.write_text(json.dumps(state) + "\n", encoding="utf-8")
         os.replace(part, dest / _STATE_FILE)
 
 
@@ -171,11 +177,38 @@ def _run_since(app_root: Path, data_root: Path, moment: float) -> bool:
     return any(f.is_file() and f.stat().st_mtime > moment for f in files)
 
 
+def _whole_jar(jar: Path) -> bool:
+    """A jar that was written to the end. A cut-off Spring Boot jar can still open as the jar nested in it, whose
+    first entry is then not at the start of the file."""
+    try:
+        with zipfile.ZipFile(jar) as archive:
+            return min((entry.header_offset for entry in archive.infolist()), default=1) == 0
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _built_by_someone_else(app_root: Path, backup: Path, state: dict, jar: Path) -> bool:
+    """Whether the app was generated and built again by something that writes no npdev-source.json (the AppGen
+    scripts). Every generate deletes _ops/, so the mark of the upgrade's own generate is gone; and the jar is a whole
+    one that is not the jar from before."""
+    if not state.get("marksBuild"):
+        return False  # made by an earlier NPDev, which left no mark: nothing can be told from its absence
+    mark = npdev_monitor._read_json(app_root / _BUILD_MARK)
+    if mark is not None and mark.get("upgradeBackup") == backup.name:
+        return False
+    try:
+        return _whole_jar(jar) and not any(
+            filecmp.cmp(jar, old, shallow=False) for old in (backup / "code").glob("FinalExec-*.jar"))
+    except OSError:
+        return False
+
+
 def _app_left_behind(app_root: Path, data_root: Path, backup: Path, state: dict, find_jar) -> bool:
     """Whether what is in the app now is what the unfinished upgrade left, not something the person has since
     rebuilt or used."""
     phase = state.get("phase")
-    if find_jar(app_root) is None:
+    jar = find_jar(app_root)
+    if jar is None:
         return True
     if phase == "UNKNOWN":
         return False
@@ -186,6 +219,8 @@ def _app_left_behind(app_root: Path, data_root: Path, backup: Path, state: dict,
             written = npdev_monitor._read_json(record)
             if written is not None and "upgradeBackup" not in written:
                 return False
+    if _built_by_someone_else(app_root, backup, state, jar):
+        return False
     if phase == "RESTORE":
         return True  # half put back
     return not _run_since(app_root, data_root, float(state.get("until") or 0) or time.time())
@@ -548,6 +583,8 @@ def _service_refusal(args: argparse.Namespace, cli, app: _App) -> dict | None:
 # Which model and config the app was generated from. Under data/: regeneration keeps it, and nothing publishes it
 # (it holds paths of this machine).
 _SOURCE_RECORD = Path("data") / "npdev-source.json"
+# Which upgrade generated the app. Under _ops/: every generate, whoever runs it, deletes that folder.
+_BUILD_MARK = Path("_ops") / "upgrade-build.json"
 
 
 def record_app_source(app_root: Path, model: Path, config: Path) -> None:
@@ -556,11 +593,14 @@ def record_app_source(app_root: Path, model: Path, config: Path) -> None:
     written = {"schemaVersion": "npdev-app-source.v1", "model": str(model), "config": str(config)}
     if _building_for is not None:  # this generate belongs to an upgrade, which may still be interrupted
         written["upgradeBackup"] = _building_for.name
-    try:
+    with contextlib.suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
-    except OSError:
-        pass
+    if _building_for is not None:
+        with contextlib.suppress(OSError):
+            mark = Path(app_root) / _BUILD_MARK
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            mark.write_text(json.dumps({"upgradeBackup": _building_for.name}) + "\n", encoding="utf-8")
 
 
 def _recorded_sources(app: _App):
@@ -947,7 +987,8 @@ def _upgrade(args: argparse.Namespace, cli) -> dict:
         return rollback(phase)
 
     # ---- BUILD (regenerate + build) -----------------------------------------------------------
-    _write_state(dest, "BUILD", time.time() + remaining())  # the backup is complete and the app is about to change
+    # The backup is complete and the app is about to change.
+    _write_state(dest, "BUILD", time.time() + remaining(), marks_build=True)
     _building_for = dest
     result["phase"] = "BUILD"
     built = cli.run_app(_run_app_args(args, app_root, int(port), remaining(),
