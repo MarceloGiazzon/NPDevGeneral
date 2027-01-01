@@ -63,11 +63,15 @@ sleep (`vps`, the tunnels, `shared-ingress`) is not labelled and its manifest ge
   tunnel point there instead (the command says that too, and the link then reaches every app the ingress
   routes, each under `/<app>/`; a generated app's screens load their scripts from the top of the address,
   so under that path only API calls work fully). `npdev host down`/`status` stop it and report what is
-  live; a second `share` of the same app is refused while the first is up.
-  **Start the app with `SERVER_FORWARD_HEADERS_STRATEGY=framework`** before sharing it. A tunnel ends https
-  before the app, and `_ops/Start-App.ps1` runs the `dev` profile, which then refuses every save and sign-in
-  with `403 Invalid CORS request` while pages still open. `share` checks this and prints the commands that
-  restart the app; the link stays the same.
+  live; a second `share` of the same app is refused while the first is up. `down` forgets the tunnel only
+  when its process is really gone; otherwise it exits with an error, keeps the record and says how to close
+  it. It never ends a process that is not the tunnel it started.
+  Visitors can save and sign in through the link with no setting. A tunnel ends https before the app, so on
+  the `dev` profile (the one `_ops/Start-App.ps1` runs) the app believes one forwarded header,
+  `X-Forwarded-Proto: https`, and only from a program on the same computer; it does not read the forwarded
+  host, prefix or client address. `/actuator/health` answers a visitor with the status only.
+  An app built by an older NPDev still refuses saves with `403 Invalid CORS request`: build it again, or
+  follow the restart lines `share` prints (they set `SERVER_FORWARD_HEADERS_STRATEGY=framework`).
 - **`npdev host keys --app <dir> [--new] [--superuser]`** — list the API keys this app accepts
   (masked), mint a new one, or surface the ControlPanel super-user key.
 - **`npdev host deploy --app <dir>`** — writes the deployment manifest for the app's target

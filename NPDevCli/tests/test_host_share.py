@@ -518,5 +518,132 @@ class HostShareTargetTest(unittest.TestCase):
         self.assertEqual(_REAL_INGRESS, ("https", 443))
 
 
+# A tunnel installed as a wrapper: this program starts the one that really holds the link open.
+_WRAPPER_SCRIPT = (
+    "import pathlib, subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, sys.argv[1]])\n"
+    "pathlib.Path(sys.argv[2]).write_text(str(child.pid))\n"
+    "time.sleep(60)\n"
+)
+
+
+class HostDownTest(unittest.TestCase):
+    """`host down` forgets a tunnel only when it is really gone, and never ends another program."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="npdev-host-down-")
+        self.scratch = Path(self._tmp.name)
+        self.app_dir = self.scratch / "app"
+        self.app_dir.mkdir()
+        self.sleeper = self.scratch / "sleeper.py"
+        self.sleeper.write_text(_SLEEPER_SCRIPT, encoding="utf-8")
+        self._spawned: list = []
+
+    def tearDown(self):
+        for proc in self._spawned:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+        self._tmp.cleanup()
+
+    def _spawn(self, *args: str) -> subprocess.Popen:
+        proc = subprocess.Popen([sys.executable, *(args or (str(self.sleeper),))])
+        self._spawned.append(proc)
+        return proc
+
+    def _state_for(self, pid: int, **more) -> dict:
+        return {"url": "https://x.example.test", "link": "https://x.example.test", "pid": pid,
+                "provider": "cloudflared", "startedAt": "2026-01-01T00:00:00+00:00", **more}
+
+    def _down(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = npdev_cli.main(["host", "down", "--app", str(self.app_dir), *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_tunnel_that_would_not_stop_keeps_its_record_and_says_what_to_do(self):
+        npdev_host.write_state(self.app_dir, self._state_for(4321))
+
+        with mock.patch.object(npdev_tunnel, "stop", return_value=False):
+            code, out, err = self._down()
+            code_json, out_json, _err = self._down("--json")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(npdev_host.read_state(self.app_dir)["pid"], 4321)
+        for needed in ("NOT be stopped", "https://x.example.test", "4321", "Stop-App", "npdev host down"):
+            self.assertIn(needed, err)
+        result = json.loads(out_json)
+        self.assertEqual((code_json, result["ok"], result["pid"]), (1, False, 4321))
+        self.assertIn("4321", result["detail"])
+
+    def test_a_process_number_taken_by_another_program_is_left_alone(self):
+        for label, more in (("recorded token", {"processToken": "not-that-run"}), ("older state", {})):
+            with self.subTest(label):
+                other = self._spawn()
+                npdev_host.write_state(self.app_dir, self._state_for(other.pid, **more))
+
+                code, out, _err = self._down()
+
+                self.assertIsNone(other.poll(), "another program was ended")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(npdev_host.read_state(self.app_dir), {})
+
+    def test_a_process_that_cannot_be_identified_is_neither_ended_nor_forgotten(self):
+        other = self._spawn()
+        npdev_host.write_state(self.app_dir, self._state_for(other.pid, processToken="x"))
+
+        with mock.patch.object(npdev_tunnel, "process_token", return_value=None), \
+                mock.patch.object(npdev_tunnel, "_process_name", return_value=None):
+            code, _out, _err = self._down()
+
+        self.assertIsNone(other.poll())
+        self.assertEqual(code, 1)
+        self.assertEqual(npdev_host.read_state(self.app_dir)["pid"], other.pid)
+
+    def test_a_stop_that_leaves_the_process_running_is_not_success(self):
+        tunnel = self._spawn()
+        state = self._state_for(tunnel.pid, processToken=npdev_tunnel.process_token(tunnel.pid))
+
+        with mock.patch.object(npdev_tunnel, "_end_process_tree", return_value=True):
+            self.assertFalse(npdev_tunnel.stop(state))
+        self.assertTrue(npdev_tunnel.is_alive(state))
+        self.assertTrue(npdev_tunnel.stop(state))
+        tunnel.wait(timeout=5)
+
+    def test_start_records_which_run_of_the_process_it_started(self):
+        spawned: list = []
+        npdev_tunnel.register_provider("fake", _fake_provider_factory(self.scratch, spawned))
+        state = npdev_tunnel.start("fake", 8099)
+        self._spawned.extend(spawned)
+
+        self.assertTrue(state.get("processToken"))
+        self.assertEqual(state["processToken"], npdev_tunnel.process_token(state["pid"]))
+
+    def test_what_a_wrapper_started_is_ended_with_it(self):
+        try:
+            import psutil  # noqa: F401
+        except ImportError:
+            if os.name != "nt":
+                self.skipTest("ending a whole process tree needs psutil outside Windows")
+        wrapper_script = self.scratch / "wrapper.py"
+        wrapper_script.write_text(_WRAPPER_SCRIPT, encoding="utf-8")
+        pid_file = self.scratch / "child.pid"
+        wrapper = self._spawn(str(wrapper_script), str(self.sleeper), str(pid_file))
+        deadline = time.monotonic() + 20
+        while not (pid_file.exists() and pid_file.read_text()):
+            self.assertLess(time.monotonic(), deadline, "the wrapper never started its child")
+            time.sleep(0.05)
+        child = {"pid": int(pid_file.read_text())}
+        child["processToken"] = npdev_tunnel.process_token(child["pid"])
+        self.addCleanup(npdev_tunnel.stop, child)
+
+        stopped = npdev_tunnel.stop(self._state_for(wrapper.pid,
+                                                    processToken=npdev_tunnel.process_token(wrapper.pid)))
+
+        self.assertTrue(stopped)
+        wrapper.wait(timeout=5)
+        self.assertFalse(npdev_tunnel.is_alive(child), "the program that holds the link open survived")
+
+
 if __name__ == "__main__":
     unittest.main()

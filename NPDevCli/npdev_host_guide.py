@@ -185,16 +185,14 @@ def generic_guide(target: dict) -> dict:
             "commands": ["npdev host deploy --app \"{app}\"", "npdev host export --app \"{app}\" --out \"{exportDir}\""],
         })
     else:
-        # A tunnel ends https before the app: without the setting, the `dev` profile refuses every save (REG-407).
         steps.append({
             "id": "start",
-            "title": _t("Start the app so visitors can save", "Iniciar o app para os visitantes conseguirem salvar"),
-            "body": _t("Stop it if it is running, then start it with this setting, in the same PowerShell window. Without "
-                       "it the pages open but saving answers \"Invalid CORS request\".",
-                       "Pare o app se ele estiver rodando e inicie com este ajuste, na mesma janela do PowerShell. Sem "
-                       "ele as páginas abrem, mas salvar responde \"Invalid CORS request\"."),
-            "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:SERVER_FORWARD_HEADERS_STRATEGY = \"framework\"",
-                         "& \"{app}\\_ops\\Start-App.ps1\""],
+            "title": _t("Start the app", "Iniciar o app"),
+            "body": _t("Skip this if it is already running. Visitors can save and sign in through the https link "
+                       "with no extra setting.",
+                       "Pule este passo se ele já estiver rodando. Os visitantes conseguem salvar e entrar pelo link "
+                       "https sem nenhum ajuste extra."),
+            "commands": ["& \"{app}\\_ops\\Start-App.ps1\""],
         })
         share = "npdev host share --app \"{app}\"" + (f" --provider {tid}" if rung == 1 and tid != "cloudflared" else "")
         steps.append({

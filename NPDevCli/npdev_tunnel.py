@@ -21,6 +21,7 @@ never require a real tunnel binary to run (H9 warning).
 
 from __future__ import annotations
 
+import csv
 import http.client
 import json
 import os
@@ -197,8 +198,8 @@ def ingress_serves(slug: str) -> bool:
 
 def refuses_public_origin(port: int) -> bool:
     """Whether the app on `port` answers a browser on a public https address with 403 "Invalid CORS
-    request". It does when it is not told to read the forwarded headers (the `dev` profile, which
-    `_ops/Start-App.ps1` uses): pages open, but nothing can be saved through the tunnel."""
+    request": pages open, but nothing can be saved through the tunnel. An app built before REG-407 was
+    fixed does, on the `dev` profile (which `_ops/Start-App.ps1` uses)."""
     status, body = _local_get(f"http://127.0.0.1:{port}/theme.css", {
         "Host": _PUBLIC_PROBE_HOST,
         "Origin": f"https://{_PUBLIC_PROBE_HOST}",
@@ -209,32 +210,94 @@ def refuses_public_origin(port: int) -> bool:
 
 def start(provider: str, port: int, *, timeout: float = 30.0, scheme: str = "http") -> dict:
     """Spawns `provider`'s tunnel pointed at `<scheme>://127.0.0.1:<port>`. Returns
-    `{"url", "pid", "provider", "startedAt"}` -- write it straight into `data/host-state.json` via
-    `npdev_host.write_state`. `scheme="https"` is for H11's shared-ingress target (its `:443` site
-    terminates its own self-signed TLS); an app's own port stays `http` (the default)."""
+    `{"url", "pid", "provider", "startedAt", "processToken"}` -- write it straight into
+    `data/host-state.json` via `npdev_host.write_state`. `scheme="https"` is for H11's shared-ingress
+    target (its `:443` site terminates its own self-signed TLS); an app's own port stays `http` (the
+    default)."""
     starter = _PROVIDER_STARTERS.get(provider)
     if starter is None:
         raise ValueError(f"unknown tunnel provider {provider!r} (known: {sorted(_PROVIDER_STARTERS)})")
-    return starter(port, timeout=timeout, scheme=scheme)
+    state = starter(port, timeout=timeout, scheme=scheme)
+    # Which run of that process number this is: a later `down` must not end whatever holds the number by then.
+    token = process_token(state["pid"]) if state.get("pid") else None
+    if token:
+        state["processToken"] = token
+    return state
 
 
-def is_alive(state: dict) -> bool:
-    """Whether the process named in `state["pid"]` is still running. Never assumes -- a state
-    dict outlives the process that wrote it (a machine restart, a crash) and this is read back by
-    a LATER, unrelated CLI invocation with no live handle to the original `Popen`."""
-    pid = state.get("pid")
-    if not pid:
-        return False
+def process_token(pid: int) -> str | None:
+    """An opaque value naming THIS run of process `pid` (when it was started), or None when it cannot be
+    read. A process that gets the same number later has another value."""
+    try:
+        if os.name == "nt":
+            return _windows_creation_time(int(pid))
+        try:
+            with open(f"/proc/{int(pid)}/stat", encoding="utf-8", errors="replace") as handle:
+                # field 22, the start time; counted after the LAST ')' because the name may hold spaces
+                return handle.read().rsplit(")", 1)[-1].split()[19]
+        except FileNotFoundError:
+            pass  # no /proc (macOS), or the process is gone: `ps` answers both
+        started = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))],
+                                 capture_output=True, text=True, errors="replace", timeout=5)
+        return started.stdout.strip() or None
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _windows_creation_time(pid: int) -> str | None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel32.GetProcessTimes(handle, *[ctypes.byref(value) for value in times]):
+            return None
+        return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _process_name(pid: int) -> str | None:
+    """The program `pid` runs (lower case, no folder, no `.exe`), or None when it cannot be read."""
+    try:
+        if os.name == "nt":
+            listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                                    capture_output=True, text=True, errors="replace", timeout=5)
+            row = next(csv.reader(listed.stdout.splitlines()), [])
+            name = row[0] if len(row) > 1 and row[1] == str(pid) else ""
+        elif os.path.exists(f"/proc/{pid}/comm"):
+            with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as handle:
+                name = handle.read()
+        else:
+            name = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)],
+                                  capture_output=True, text=True, errors="replace", timeout=5).stdout
+    except (OSError, subprocess.SubprocessError, csv.Error):
+        return None
+    name = os.path.basename(name.strip()).lower()
+    return (name[:-4] if name.endswith(".exe") else name) or None
+
+
+def _pid_exists(pid: int) -> bool:
+    """Whether some process runs under `pid`. When that cannot be told, the answer is yes: "gone" lets the
+    caller forget a tunnel that may still be open."""
     # POSIX: a killed process stays a ZOMBIE until its parent reaps it, and both `kill(pid, 0)` and
     # psutil.pid_exists() report a zombie as alive -- so `stop()` saw its own successful kill as a
     # failure whenever the tunnel was a child of this same process (share + down in one run; the
     # whole of test_host_share, red on Linux CI and invisible on Windows, which has no zombies).
-    if os.name != "nt" and _reaped_or_zombie(int(pid)):
+    if os.name != "nt" and _reaped_or_zombie(pid):
         return False
     try:
         import psutil  # type: ignore
 
-        return psutil.pid_exists(int(pid))
+        return psutil.pid_exists(pid)
     except ImportError:
         pass
     if os.name == "nt":
@@ -242,14 +305,46 @@ def is_alive(state: dict) -> bool:
             result = subprocess.run(
                 ["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True, errors="replace", timeout=5,
             )
-            return str(pid) in (result.stdout or "")
-        except OSError:
-            return False
+        except (OSError, subprocess.SubprocessError):
+            return True
+        return result.returncode != 0 or str(pid) in (result.stdout or "")
     try:
-        os.kill(int(pid), 0)
+        os.kill(pid, 0)
         return True
-    except (OSError, ProcessLookupError):
+    except PermissionError:
+        return True  # it runs, as someone else
+    except OSError:
         return False
+
+
+def _identify(state: dict) -> str:
+    """What runs under the recorded number now: `"tunnel"`, `"gone"` (nothing, or another program that got
+    the number) or `"unknown"` (something runs and it cannot be told whether it is the tunnel)."""
+    pid = state.get("pid")
+    if not pid or not _pid_exists(int(pid)):
+        return "gone"
+    recorded = state.get("processToken")
+    if recorded:
+        current = process_token(int(pid))
+        if current is not None:
+            return "tunnel" if current == recorded else "gone"
+    program = state.get("provider")
+    if program not in ("cloudflared", "ngrok"):
+        return "unknown" if recorded else "tunnel"
+    # No token to compare (a state written before it existed, or one that cannot be read now): the name.
+    name = _process_name(int(pid))
+    if name is None:
+        return "unknown"
+    if name != program:
+        return "gone"
+    return "unknown" if recorded else "tunnel"
+
+
+def is_alive(state: dict) -> bool:
+    """Whether the tunnel `state` describes may still be running. Never assumes -- a state dict outlives
+    the process that wrote it (a machine restart, a crash) and this is read back by a LATER, unrelated CLI
+    invocation with no live handle to the original `Popen`."""
+    return _identify(state) != "gone"
 
 
 def _reaped_or_zombie(pid: int) -> bool:
@@ -275,40 +370,59 @@ def _reaped_or_zombie(pid: int) -> bool:
     return bool(fields) and fields[0] in ("Z", "X")
 
 
-def stop(state: dict) -> bool:
-    """Stops the tunnel `state` describes. Safe to call when nothing is up (returns True, a no-op)
-    -- `npdev host down` must never fail just because there was nothing to stop."""
-    pid = state.get("pid")
-    if not pid or not is_alive(state):
-        return True
-
+def _end_process_tree(pid: int) -> bool:
+    """Ends `pid` and what it started (a tunnel installed as a `.cmd`/shell wrapper runs the real program
+    below it). Never raises; False when one of them is still running."""
     try:
         import psutil  # type: ignore
-
-        process = psutil.Process(int(pid))
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except psutil.TimeoutExpired:
-            process.kill()
-        return True
     except ImportError:
-        pass
-
-    if os.name == "nt":
+        psutil = None
+    if psutil is not None:
         try:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10)
-        except OSError:
+            root = psutil.Process(pid)
+            family = root.children(recursive=True) + [root]
+        except psutil.NoSuchProcess:
+            return True
+        except psutil.Error:
             return False
-    else:
-        import signal
+        for end in ("terminate", "kill"):
+            for process in family:
+                try:
+                    getattr(process, end)()
+                except psutil.Error:
+                    pass  # gone already, or not allowed: the wait below says which
+            _gone, family = psutil.wait_procs(family, timeout=5)
+            # POSIX: a dead process whose parent has not collected it yet is not running.
+            family = [p for p in family if os.name == "nt" or not _reaped_or_zombie(p.pid)]
+            if not family:
+                return True
+        return False
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10)
+        else:
+            import signal
 
-        try:
-            os.kill(int(pid), signal.SIGTERM)
+            os.kill(pid, signal.SIGTERM)
             time.sleep(0.5)
-            if is_alive(state):
-                os.kill(int(pid), signal.SIGKILL)
-        except (OSError, ProcessLookupError):
-            pass
+            if _pid_exists(pid):
+                os.kill(pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return True  # the caller asks again who runs under the number
 
-    return not is_alive(state)
+
+def stop(state: dict) -> bool:
+    """Stops the tunnel `state` describes. True only when it is really gone (or nothing was up): False
+    means the link may still answer, so the caller must keep the state. A process that cannot be shown to
+    be this tunnel is never ended."""
+    found = _identify(state)
+    if found != "tunnel":
+        return found == "gone"
+    ended = _end_process_tree(int(state["pid"]))
+    deadline = time.monotonic() + 3.0
+    while _identify(state) != "gone":
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    return ended

@@ -16277,7 +16277,7 @@ def run_host_share(args: argparse.Namespace) -> int:
               "do): for the screens, stop the ingress and share again.")
     if saves_refused:
         print('WARNING: visitors can open pages, but the app refuses every save and sign-in ("Invalid CORS '
-              'request"), because it was not started to read the tunnel\'s forwarded headers. Restart it like '
+              'request"): it was built by an older NPDev. Build it again with this one, or restart it like '
               "this and keep the same link:")
         for command in state["restartCommands"]:
             print(f"  {command}")
@@ -16308,14 +16308,31 @@ def run_host_down(args: argparse.Namespace) -> int:
         return 0
 
     stopped = npdev_tunnel.stop(state)
-    npdev_host.write_state(app_dir, {})
+    result = {"schemaVersion": "npdev-cli-result.v1", "command": "host down", "ok": stopped}
+    if stopped:
+        npdev_host.write_state(app_dir, {})
+        message = "Stopped."
+    else:
+        # The state is the only record of the process and the link: keep it until the process is really gone.
+        message = _host_still_up_message(app_dir, state)
+        result.update(detail=message, pid=state.get("pid"), link=state.get("link") or state.get("url"))
 
     if as_json:
-        print(json.dumps({"schemaVersion": "npdev-cli-result.v1", "command": "host down", "ok": stopped},
-                          indent=2))
+        print(json.dumps(result, indent=2))
     else:
-        print("Stopped." if stopped else "Could not confirm the tunnel process stopped -- check it manually.")
+        print(message, file=sys.stdout if stopped else sys.stderr)
     return 0 if stopped else 1
+
+
+def _host_still_up_message(app_dir: Path, state: dict) -> str:
+    """What `host down` says when the tunnel would not stop."""
+    pid = state.get("pid")
+    end = f"Stop-Process -Id {pid} -Force" if os.name == "nt" else f"kill -9 {pid}"
+    return (f"The tunnel could NOT be stopped: this app may still be open to anyone with the link "
+            f"{state.get('link') or state.get('url')}. To close it now, stop the app with "
+            f"{_host_script(app_dir, 'Stop-App.ps1')}. Then end the tunnel: process number {pid} (only if it "
+            f"is cloudflared or ngrok) with `{end}`, or restart this computer. Last, run `npdev host down "
+            f"--app {app_dir}` again; until it says Stopped, the link and the process number stay recorded.")
 
 
 def run_host_status(args: argparse.Namespace) -> int:

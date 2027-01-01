@@ -242,10 +242,10 @@
           "id": "start",
           "title": { "en": "Start the app on this computer", "pt": "Iniciar o app neste computador" },
           "body": {
-            "en": "Stop it if it is running, then start it with one setting that lets visitors save and sign in through the https link. Run the three lines in the same PowerShell window. Without the setting the pages open but saving answers \"Invalid CORS request\". (The Manager's Run screen does not set it.)",
-            "pt": "Pare o app se ele estiver rodando e inicie com um ajuste que permite aos visitantes salvar e entrar pelo link https. Rode as três linhas na mesma janela do PowerShell. Sem o ajuste as páginas abrem, mas salvar responde \"Invalid CORS request\". (A tela Run do Manager não faz esse ajuste.)"
+            "en": "Start it the ordinary way; the Manager's Run screen works too. Visitors can save and sign in through the https link with no extra setting.",
+            "pt": "Inicie do jeito normal; a tela Run do Manager também serve. Os visitantes conseguem salvar e entrar pelo link https sem nenhum ajuste extra."
           },
-          "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:SERVER_FORWARD_HEADERS_STRATEGY = \"framework\"", "& \"{app}\\_ops\\Start-App.ps1\""]
+          "commands": ["& \"{app}\\_ops\\Start-App.ps1\""]
         },
         {
           "id": "check",
@@ -304,8 +304,8 @@
         {
           "problem": { "en": "The page opens, but saving or signing in answers \"Invalid CORS request\"", "pt": "A página abre, mas salvar ou entrar responde \"Invalid CORS request\"" },
           "fix": {
-            "en": "The app was started without the setting of the \"Start the app\" step. Run its three lines; the tunnel stays open and the link stays the same.",
-            "pt": "O app foi iniciado sem o ajuste do passo \"Iniciar o app\". Rode as três linhas dele; o túnel continua aberto e o link continua o mesmo."
+            "en": "The app was built by an older NPDev. Build it again with this one and start it. To keep the app as it is, run the restart lines `host share` prints; the tunnel stays open and the link stays the same.",
+            "pt": "O app foi construído por um NPDev antigo. Construa de novo com este e inicie. Para manter o app como está, rode as linhas de reinício que o `host share` imprime; o túnel continua aberto e o link continua o mesmo."
           }
         },
         {
@@ -408,13 +408,13 @@
           "id": "start",
           "title": { "en": "Start the app and run the tunnel", "pt": "Iniciar o app e rodar o túnel" },
           "body": {
-            "en": "Stop the app if it is running. Tell it its public address (needed for signing in with an AI client such as Claude, or with Google or GitHub) and to read the tunnel's forwarded headers (without this, saving answers \"Invalid CORS request\"), start it, then run the tunnel and leave that window open. To keep it running without a window, Cloudflare explains how to install it as a service.",
-            "pt": "Pare o app se ele estiver rodando. Diga a ele qual é o endereço público (necessário para entrar com um cliente de IA como o Claude, ou com Google ou GitHub) e para ler os cabeçalhos repassados pelo túnel (sem isso, salvar responde \"Invalid CORS request\"), inicie o app, depois rode o túnel e deixe essa janela aberta. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
+            "en": "Stop the app if it is running. Tell it its public address (needed for signing in with an AI client such as Claude, or with Google or GitHub), start it, then run the tunnel and leave that window open. Saving through the https address needs no setting. To keep it running without a window, Cloudflare explains how to install it as a service.",
+            "pt": "Pare o app se ele estiver rodando. Diga a ele qual é o endereço público (necessário para entrar com um cliente de IA como o Claude, ou com Google ou GitHub), inicie o app, depois rode o túnel e deixe essa janela aberta. Salvar pelo endereço https não precisa de ajuste. Para mantê-lo rodando sem janela, a Cloudflare explica como instalar como serviço."
           },
           "links": [
             { "label": { "en": "Run as a service on Windows", "pt": "Rodar como serviço no Windows" }, "url": "https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/windows/" }
           ],
-          "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:NPDEV_PUBLIC_BASE_URL = \"https://app.your-domain.com\"", "$env:SERVER_FORWARD_HEADERS_STRATEGY = \"framework\"", "& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
+          "commands": ["& \"{app}\\_ops\\Stop-App.ps1\"", "$env:NPDEV_PUBLIC_BASE_URL = \"https://app.your-domain.com\"", "& \"{app}\\_ops\\Start-App.ps1\"", "cloudflared tunnel run npdev-app"]
         },
         {
           "id": "check",

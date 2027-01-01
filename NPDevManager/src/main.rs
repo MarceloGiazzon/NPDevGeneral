@@ -2573,7 +2573,7 @@ fn manager_version_description() -> String {
 }
 
 const VERSION_DESCRIPTION: &str =
-    "0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
+    "0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
      rebuilding an app no longer deletes. Before that, 0.13.68: When a change could lose data, Start & stop now says so and where to read how to keep it (it used to \
      stay on Starting, or say nothing while the app ran). Before that, 0.13.67: New app can start from a ready-made app (Appointments, Field service, Small shop) and shows what to \
      try first, and it already proposes the folder to create it in. Adding a ready-made part says who does its work \
@@ -2587,7 +2587,7 @@ const VERSION_DESCRIPTION: &str =
 /// alongside `manager_version_description` on every bump. The timestamp half is NOT hand-maintained
 /// here: `build.rs` stamps `NPDEV_MANAGER_BUILD_TIMESTAMP` at compile time, so a rebuild without a
 /// version bump is still visible at a glance instead of looking identical to the last one.
-const CURRENT_VERSION_TITLE: &str = "Share screen: the link reaches the app";
+const CURRENT_VERSION_TITLE: &str = "Share screen: stopping says when the link is still open";
 
 #[tauri::command]
 fn manager_build_stamp() -> String {

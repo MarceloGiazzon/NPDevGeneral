@@ -40,6 +40,19 @@ public class DevCorsPreflightFilterConfig {
         return bean;
     }
 
+    /**
+     * REG-407: this profile refuses other origins ({@link CorsConfig}), so it has to know that a local tunnel ended
+     * https in front of it. Registered first of all, so filters and controllers see one scheme.
+     */
+    @Bean
+    public FilterRegistrationBean<LocalTunnelSchemeFilter> localTunnelSchemeFilter() {
+        FilterRegistrationBean<LocalTunnelSchemeFilter> bean = new FilterRegistrationBean<>();
+        bean.setFilter(new LocalTunnelSchemeFilter());
+        bean.addUrlPatterns("/*");
+        bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        return bean;
+    }
+
     public static class DevCorsPreflightFilter extends OncePerRequestFilter {
 
         @Override

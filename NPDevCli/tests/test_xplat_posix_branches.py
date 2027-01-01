@@ -105,7 +105,8 @@ class TerminateBranchTests(unittest.TestCase):
         with mock.patch.object(npdev_tunnel, "os", fake), \
                 mock.patch.dict(sys.modules, {"psutil": None}), \
                 mock.patch.object(npdev_tunnel.subprocess, "run") as run, \
-                mock.patch.object(npdev_tunnel, "is_alive", side_effect=[True, False, False]), \
+                mock.patch.object(npdev_tunnel, "_identify", side_effect=["tunnel", "gone"]), \
+                mock.patch.object(npdev_tunnel, "_pid_exists", return_value=False), \
                 mock.patch.object(npdev_tunnel.time, "sleep"):
             self.assertTrue(npdev_tunnel.stop({"pid": 31337}))
         kill.assert_called_once_with(31337, signal.SIGTERM)

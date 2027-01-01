@@ -168,13 +168,17 @@ async function stopSharing() {
   if (!hostingState.appDir) return;
   const btn = document.getElementById("hosting-stop-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Stopping…"; }
+  let stillUp = "";
   try {
-    await hInvoke("host_down", { appDir: hostingState.appDir });
+    const down = await hInvoke("host_down", { appDir: hostingState.appDir });
+    // The tunnel would not stop: the CLI keeps its record and says how to close it. The link stays on screen.
+    if (down && down.ok === false) stillUp = down.detail || "";
     hostingState.status = await hInvoke("host_status", { appDir: hostingState.appDir });
   } catch (err) {
     document.getElementById("hosting-app-state").textContent = `Could not stop sharing -- ${escapeHtml(String(err))}`;
   }
   renderHosting();
+  if (stillUp) document.getElementById("hosting-app-state").textContent = `Could not stop sharing -- ${stillUp}`;
 }
 
 function renderLive() {
