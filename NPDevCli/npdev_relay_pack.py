@@ -260,6 +260,15 @@ def probe_model(pack_id: str, pack: dict | None = None) -> dict:
     return model
 
 
+def _staged_object(text: str) -> dict:
+    """A staged pack.json as an object; {} when it is not a JSON object, which the validator or `pack push` then says."""
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def stage_probe(folder: Path, pack_id: str, pack_text: str, model: dict, *, siblings: Path | None = None) -> Path:
     """Write the probe application. `siblings` is a folder of other packs (the pack's own parent folder): the packs this one
     depends on, directly or through each other, are copied beside it so the probe can resolve `packs[]` the way a consumer does."""
@@ -268,17 +277,14 @@ def stage_probe(folder: Path, pack_id: str, pack_text: str, model: dict, *, sibl
     if siblings is not None:
         pending = [pack_text]
         while pending:
-            try:
-                declared = json.loads(pending.pop()).get("packs") or []
-            except ValueError:
-                declared = []
-            for dep in declared:
+            declared = _staged_object(pending.pop()).get("packs")
+            for dep in declared if isinstance(declared, list) else []:
                 dep_id = dep.get("pack") if isinstance(dep, dict) else None
                 source = siblings / str(dep_id) / "pack.json" if dep_id else None
                 target = folder / "packs" / str(dep_id) / "pack.json"
                 if source is not None and source.is_file() and not target.exists():
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    dep_text = source.read_text(encoding="utf-8-sig")
+                    dep_text = source.read_text(encoding="utf-8-sig", errors="replace")
                     target.write_text(dep_text, encoding="utf-8")
                     pending.append(dep_text)
     staged = sorted((folder / "packs").glob("*/pack.json"))
@@ -297,10 +303,7 @@ def stage_probe(folder: Path, pack_id: str, pack_text: str, model: dict, *, sibl
         capabilities = list((model.get("provides") or {}).get("capabilities") or [])
         scopes = [s.get("name") for s in model.get("propertyScopes") or [] if isinstance(s, dict)]
         for pack_file in staged:
-            try:
-                dep = json.loads(pack_file.read_text(encoding="utf-8-sig"))
-            except ValueError:
-                continue
+            dep = _staged_object(pack_file.read_text(encoding="utf-8-sig"))
             for capability in ((dep.get("requires") or {}).get("capabilities") or []):
                 if capability not in capabilities:
                     capabilities.append(capability)
@@ -323,7 +326,7 @@ def stage_probe(folder: Path, pack_id: str, pack_text: str, model: dict, *, sibl
         for pack_file in staged:
             raw = pack_file.read_bytes()
             entries[pack_file.parent.name] = {
-                "resolvedVersion": json.loads(raw.decode("utf-8-sig")).get("version"),
+                "resolvedVersion": _staged_object(raw.decode("utf-8-sig")).get("version"),
                 "digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
                 "sourcePath": f"packs/{pack_file.parent.name}/pack.json",
             }

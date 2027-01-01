@@ -39,6 +39,28 @@ def _fail(problems: list[str], **extra) -> dict:
     return {"ok": False, "pushed": False, "committed": False, "problems": problems, **extra}
 
 
+def _unreadable_needed(probe: Path, beside: Path, pack_id: str) -> list[str]:
+    """A line for each pack this one needs that is not a JSON object, naming the file to fix: the validator would name its
+    own copy in the probe, and a probe with such a file may get no report at all."""
+    lines = []
+    for copy in sorted(probe.glob("packs/*/pack.json")):
+        if copy.parent.name == pack_id:
+            continue
+        source = beside / copy.parent.name / "pack.json"
+        try:
+            if isinstance(json.loads(source.read_bytes().decode("utf-8-sig")), dict):
+                continue
+            said = "it is not a JSON object"
+        except json.JSONDecodeError as exc:
+            said = f"it is not valid JSON (line {exc.lineno}, column {exc.colno}: {exc.msg})"
+        except UnicodeDecodeError:
+            said = "it is not UTF-8 text"
+        except RecursionError:
+            said = "it is nested too deeply"
+        lines.append(f"{source}: this part is needed, and {said}. Fix that file and try again.")
+    return lines
+
+
 def check_pack(cli, pack_dir: Path, checkout: Path, work: Path, validate) -> tuple[dict | None, dict | None, list[str], dict | None]:
     """(pack, previous pack or None, problem lines, publish-gate report or None). A line is written for the owner."""
     path = pack_dir / "pack.json"
@@ -69,6 +91,9 @@ def check_pack(cli, pack_dir: Path, checkout: Path, work: Path, validate) -> tup
     if not problems:
         folder = work / "probe"
         model_path = relay_pack.stage_probe(folder, pack_id, text, relay_pack.probe_model(pack_id, pack), siblings=pack_dir.parent)
+        problems = _unreadable_needed(folder, pack_dir.parent, pack_id)
+        if problems:
+            return pack, previous, problems, report
         verdict = validate(model_path, work / "validation.json")
         if verdict is None:
             # Publishing to everyone is the one place a check that could not run must NOT pass silently.

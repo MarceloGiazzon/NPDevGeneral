@@ -92,6 +92,19 @@ class PushTests(PushCase):
         self.assertFalse((self.clone / "packs").exists())
         self.assertEqual(self.bare_tags(), [])
 
+    def test_a_needed_pack_that_cannot_be_read_is_named_instead_of_crashing(self):
+        self.write({**PACK, "packs": [{"pack": "base", "version": "^1.0"}]})
+        needed = self.part.parent / "base" / "pack.json"
+        needed.parent.mkdir()
+        for content, said in ((b'{"pack": "base",', "not valid JSON (line 1, column 17"), (b"[]", "not a JSON object"),
+                              (b'{"pack": "base", "description": "\xe9"}', "not UTF-8 text")):
+            needed.write_bytes(content)
+            result = self.run_push(dry_run=True, validate=lambda *_: self.fail("the validator was asked"))
+            self.assertFalse(result["ok"])
+            self.assertEqual(1, len(result["problems"]), result)
+            self.assertIn(str(needed.resolve()), result["problems"][0])
+            self.assertIn(said, result["problems"][0])
+
     def test_the_right_confirmation_pushes_the_commit_and_the_tag(self):
         result = self.run_push(confirm_public="ratings@1.0.0")
         self.assertTrue(result["ok"] and result["pushed"], result)

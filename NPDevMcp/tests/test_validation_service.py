@@ -546,6 +546,21 @@ class PackValidationTest(unittest.TestCase):
         self.assertEqual((200, "passed"), (status, body["status"]))
         self.assertIn("raterManager", json.dumps(seen["model"]["provides"]["roleBindings"]))
 
+    def test_the_packs_it_needs_come_from_files_and_only_those_reach_the_probe(self):
+        seen = {}
+
+        def validator(path: Path):
+            seen["packs"] = sorted(one.parent.name for one in path.parent.glob("packs/*/pack.json"))
+            seen["lock"] = (path.parent / "npdev.lock").is_file()
+            return 0, _report([]), ""
+
+        needs = lambda name: [{"pack": name, "version": "^1.0"}]  # noqa: E731
+        files = {"packs/base/pack.json": self._pack(pack="base", packs=needs("deeper")),
+                 "packs/deeper/pack.json": self._pack(pack="deeper"), "packs/unrelated/pack.json": self._pack(pack="unrelated")}
+        status, payload = _service(validator).validate_raw(json.dumps({"model": self._pack(packs=needs("base")), "files": files}))
+        self.assertEqual((200, "passed", "pack"), (status, payload["status"], payload["kind"]))
+        self.assertEqual({"packs": ["base", "deeper", "ratings"], "lock": True}, seen)
+
     def test_a_pack_with_a_wrong_type_gets_an_answer(self):
         for change in ({"concepts": 5}, {"requires": "x"}):
             with _Served(_service(lambda path: (0, _report([]), ""))) as srv:
@@ -1027,6 +1042,12 @@ class McpHeaderAuthTest(unittest.TestCase):
         with _Served(_mcp_service()) as srv:
             status, _, _ = self._post(srv, f"/mcp/{TOKEN}")
             self.assertEqual(200, status)
+
+    def test_a_trailing_slash_on_the_connector_address_still_takes_the_header(self):
+        with _Served(_mcp_service()) as srv:
+            self.assertEqual(200, self._post(srv, "/mcp/", {"Authorization": f"Bearer {TOKEN}"})[0])
+            self.assertEqual(401, self._post(srv, "/mcp/", {"Authorization": "Bearer wrong-token-value"})[0])
+            self.assertEqual(404, self._post(srv, "/mcp/")[0])  # without a header nothing is confirmed
 
     def test_a_header_and_a_path_that_differ_are_refused_either_way(self):
         with _Served(_mcp_service()) as srv:

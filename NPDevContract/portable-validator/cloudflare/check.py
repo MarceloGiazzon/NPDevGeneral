@@ -398,6 +398,28 @@ def check_lint() -> int:
     return subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("check_lint.py"))]).returncode
 
 
+# worker.js with Cloudflare's own parts left out: which status each address gets before anything is validated.
+WORKER = """
+const fs = require('fs');
+const code = fs.readFileSync(process.argv[1], 'utf8').replace(/^import .*$/gm, '')
+  .replace('export default', 'const front =').replace('export class', 'class');
+const front = new Function('DurableObject', 'service', code + '; return front;')(class {}, { rejected: () => ({}) });
+const env = { VALIDATOR: { idFromName: () => 0, get: () => ({ fetch: async () => ({ status: 200 }) }) } };
+Promise.all(JSON.parse(fs.readFileSync(0, 'utf8')).map(async (path) =>
+  (await front.fetch(new Request('http://x' + path, { method: 'POST', body: '{}' }), env)).status))
+  .then((all) => console.log(JSON.stringify(all)));
+"""
+
+
+def check_worker() -> int:
+    expected = {"/mcp": 200, "/mcp/": 200, "/api/validate": 200, "/mcp/x": 404, "/other": 404}
+    run = subprocess.run(["node", "-e", WORKER, str(Path(__file__).with_name("worker.js"))], input=json.dumps(list(expected)),
+                         capture_output=True, text=True, encoding="utf-8")
+    got = dict(zip(expected, json.loads(run.stdout))) if run.returncode == 0 else run.stderr[-500:]
+    print("ok    the addresses of the online service" if got == expected else f"WRONG: the addresses of the online service: {got}")
+    return int(got != expected)
+
+
 def ask(url: str, body: "str | None" = None, method: "str | None" = None,
         headers: "dict | None" = None) -> "tuple[int, str, int]":
     request = urllib.request.Request(url, data=None if body is None else body.encode("utf-8"), method=method,
@@ -550,7 +572,7 @@ def main() -> int:
         answered = [None] * len(asked)
         for at, part in enumerate(parts):
             answered[at::3] = part.result()
-    wrong += (compare(asked, answered) + check_github() + check_pack_findings() + sum(one.result() for one in others)
+    wrong += (compare(asked, answered) + check_github() + check_worker() + check_pack_findings() + sum(one.result() for one in others)
               + (live(options.url) if options.url else 0))
     print("PASS" if not wrong else f"FAIL: {wrong} wrong")
     return 1 if wrong else 0

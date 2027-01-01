@@ -700,11 +700,15 @@ def _as_pack_payload(payload: dict) -> dict:
     return payload
 
 
-def stage_pack(pack: dict, folder: Path) -> "tuple[Path | None, list[dict]]":
+NEEDED_PACK_PLACE = re.compile(r"packs/([a-z][a-z0-9_-]{0,63})/pack\.json")
+
+
+def stage_pack(pack: dict, folder: Path, files: "dict[str, str] | None" = None) -> "tuple[Path | None, list[dict]]":
     """(the probe application to validate, []) or (None, the diagnostics that stop it before the validator).
 
     The same two steps the Manager's relay runs on a pack a browser AI wrote: the static checks (shape, version, no
-    bindings, no secrets, no roles[] naming its own concepts, English texts), then a probe application importing the pack."""
+    bindings, no secrets, no roles[] naming its own concepts, English texts), then a probe application importing the pack.
+    `files` supply the packs it needs, each under packs/<id>/pack.json, as in pack.js; nothing else in them is used."""
     pack_id = pack["pack"]
     if not PACK_ID_RE.match(pack_id):
         return None, [{"severity": "error", "code": "pack_check", "layer": "pack", "path": "/pack",
@@ -720,7 +724,13 @@ def stage_pack(pack: dict, folder: Path) -> "tuple[Path | None, list[dict]]":
                  "compare it with the pack schema (npdev_get_schema, pack)"]
     if lines:
         return None, [_pack_diagnostic(line) for line in lines]
-    return relay.stage_probe(folder, pack_id, text, model, siblings=folder / "packs"), []
+    given = folder / "given"  # the probe takes from here only the packs this one needs, directly or through each other
+    for name, content in (files or {}).items():
+        place = NEEDED_PACK_PLACE.fullmatch(name)
+        if place:
+            (given / place[1]).mkdir(parents=True, exist_ok=True)
+            (given / place[1] / "pack.json").write_bytes(content.encode("utf-8"))
+    return relay.stage_probe(folder, pack_id, text, model, siblings=given), []
 
 
 # ---------------------------------------------------------------------------
@@ -792,7 +802,7 @@ class ValidationService:
             relocked = False
             try:
                 if pack_mode:
-                    staged, stopped = stage_pack(model, resolved)
+                    staged, stopped = stage_pack(model, resolved, files)
                     if staged is None:
                         payload = build_service_response(
                             {"diagnostics": stopped}, max_diagnostics=max_diagnostics, severity=severity,
@@ -835,7 +845,7 @@ class ValidationService:
                 return 503, rejected_payload(
                     "validator_unavailable", "The validator did not produce a report.",
                     validator=self.validator_name, elapsed_ms=elapsed(), detail=detail or None)
-            # A pack checked alone is linted by itself, never the packs it needs; `files` is not read for a pack here.
+            # A pack checked alone is linted by itself, never the packs it needs; `files` only supply those to the probe.
             report = _pack_lint.merge_into_report(
                 report, _pack_lint.lint_model(model, None if pack_mode else files, main))
             payload = build_service_response(
@@ -1465,7 +1475,8 @@ class ValidatorHandler(BaseHTTPRequestHandler):
             self._reject(404, "not_found", "Unknown address.", cors=False)  # not 401: no confirmation
             return
         header_token = bearer_token(self.headers.get("Authorization"))
-        if route == "/mcp":
+        # A connector address pasted with a trailing slash sends its header to /mcp/; without one it stays the silent 404.
+        if route == "/mcp" or (route == "/mcp/" and header_token):
             # Header form: `Authorization: Bearer <token>`. The token is never logged (route is logged as /mcp/***).
             if not header_token or not service.tokens.matches(header_token):
                 self._unauthorized()

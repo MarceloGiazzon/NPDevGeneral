@@ -18419,7 +18419,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     validator = subparsers.add_parser(
         "validator", help="Let an online AI check your model.json: a local service with a page and an "
-                          "optional MCP connector."
+                          "optional MCP connector.",
+        # written out line by line: the default help formatter breaks an address at its hyphens
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Let an online AI check your model.json with a service that runs on this computer.\n"
+                    "The check is also online already, with nothing to install or start:\n"
+                    "  page:                        https://npdev-validator.npdev-app.workers.dev\n"
+                    "  connector for an online AI:  https://npdev-validator.npdev-app.workers.dev/mcp",
     )
     validator_sub = validator.add_subparsers(dest="validator_command")
     validator_serve = validator_sub.add_parser(

@@ -184,8 +184,8 @@ class Folder:
     def read_bytes(self) -> bytes:
         return self.files[self.path]
 
-    def read_text(self, encoding: str) -> str:
-        return self.files[self.path].decode(encoding)
+    def read_text(self, encoding: str, errors: str = "strict") -> str:
+        return self.files[self.path].decode(encoding, errors)
 
     def is_file(self) -> bool:
         return self.path in self.files
@@ -331,7 +331,7 @@ def damaged(base: str, needing: "tuple[str, dict] | None") -> list:
 # ---- the comparison
 
 # Wrong types that make the Python functions themselves stop with an error; there is nothing to compare, pack.js must refuse.
-PYTHON_STOPS = ("requires a text", "concepts a number", "properties a number", "a broken needed pack")
+PYTHON_STOPS = ("requires a text", "concepts a number", "properties a number")
 
 
 def main() -> int:

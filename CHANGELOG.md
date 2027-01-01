@@ -19,6 +19,12 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: a data import shows that it ended (`SUCCEEDED`, `FAILED` or `CANCELLED`) only after its rejected-rows file is complete and its upload is removed.
 - Changed: `LINT_OWNER_WRITE_NO_BLANK` is a warning, and is quiet for an owner field that its default fills and for assignees beside such a field.
 - Fixed: after an interrupted `npdev upgrade --app`, an app rebuilt by the AppGen build scripts is kept instead of being replaced by the old version.
+- Fixed: a page opened from disk (it sends `Origin: null`) can no longer call an app on the `dev` profile, the one `npdev host share` puts online, because any website can send that origin. Serve the page from `http://localhost` instead. An app built before this needs to be built again.
+- Fixed: on the `dev` profile, a browser's preflight from a page on `localhost` is answered before sign-in is checked, so such a page can call an app that asks for a key. An app built before this needs to be built again.
+- Fixed: the validation service on a computer takes the packs that a `pack.json` needs from `files`, as the online one does.
+- Fixed: `npdev pack push` names a needed `pack.json` that cannot be read, instead of crashing.
+- `npdev validator --help` names the online page and connector.
+- Fixed: a connector address with a trailing slash (`/mcp/`) works, online and on a computer (there, with the token in the header).
 
 ## [beta1.25] - 2026-12-31
 

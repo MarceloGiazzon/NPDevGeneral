@@ -29,7 +29,8 @@ export default {
     const { pathname } = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (pathname === '/api/health') return json(200, { status: 'ok' });
-    if (pathname !== '/mcp' && pathname !== '/api/validate') {
+    // A connector address is often pasted with a trailing slash.
+    if (pathname !== '/mcp' && pathname !== '/mcp/' && pathname !== '/api/validate') {
       return refuse('not_found', 'Unknown address.', 'That address does not exist. Use POST /api/validate with the model.json as the body.');
     }
     if (request.method !== 'POST') {

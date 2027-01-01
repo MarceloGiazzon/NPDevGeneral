@@ -119,6 +119,13 @@ class GroupedHelpTests(unittest.TestCase):
         for title, members in npdev_cli.HELP_GROUPS:
             self.assertFalse(set(members) - names, title)
 
+    def test_validator_help_names_the_online_service_with_the_address_unbroken(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            npdev_cli.main(["validator", "--help"])
+        self.assertIn("https://npdev-validator.npdev-app.workers.dev\n", out.getvalue())
+        self.assertIn("https://npdev-validator.npdev-app.workers.dev/mcp\n", out.getvalue())
+
 
 class AddInspectDefaultsTests(unittest.TestCase):
     def setUp(self):

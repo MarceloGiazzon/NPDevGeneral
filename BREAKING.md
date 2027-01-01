@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - pages opened from disk can no longer call a dev-profile app
+
+The `dev` profile no longer allows `Origin: null`, which a `file://` page sends (and a sandboxed frame on any website). Serve the page from `http://localhost` or `http://127.0.0.1`. Build the app again.
+
 ## 2026-12-31 - an app's health page answers only the status
 
 `management.endpoint.health.show-details` is `when-authorized` on every profile (before: `always` outside `prod`), so `/actuator/health` no longer serves component details to anyone. Build the app again.

@@ -19,10 +19,10 @@ import java.util.Locale;
  *
  * Supports:
  * - http://localhost:* / http://127.0.0.1:* (local dev servers)
- * - Origin: null (file:// pages)
  *
  * SECURITY NOTE:
- * Allowing Origin "null" is for local dev only.
+ * Origin "null" is NOT allowed: a sandboxed iframe on any site sends it, and this profile is what
+ * {@code npdev host share} puts on the internet.
  */
 @Configuration
 @Profile("dev")
@@ -34,8 +34,9 @@ public class DevCorsPreflightFilterConfig {
         bean.setFilter(new DevCorsPreflightFilter());
         bean.addUrlPatterns("/*");
 
-        // Must run BEFORE RuntimeApiKeyAuthFilter
-        bean.setOrder(Ordered.HIGHEST_PRECEDENCE - 200);
+        // Must run BEFORE RuntimeApiKeyAuthFilter: a browser's preflight carries no key. Plus, never minus:
+        // HIGHEST_PRECEDENCE is Integer.MIN_VALUE, so subtracting wraps around and runs the filter last.
+        bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 200);
 
         return bean;
     }
@@ -95,11 +96,6 @@ public class DevCorsPreflightFilterConfig {
         }
 
         private static boolean isAllowedOrigin(String origin) {
-            // Allow file:// pages (Chrome uses Origin: null)
-            if ("null".equalsIgnoreCase(origin)) {
-                return true;
-            }
-
             String o = origin.toLowerCase(Locale.ROOT);
             return o.startsWith("http://localhost:") || o.startsWith("http://127.0.0.1:");
         }
