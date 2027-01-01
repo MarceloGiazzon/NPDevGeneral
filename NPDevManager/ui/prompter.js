@@ -42,7 +42,7 @@ const prompterState = {
 function pEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function pStatus(message, bad) {
@@ -608,7 +608,7 @@ async function refreshLoopHistory() {
       <div class="prow" data-run="${pEsc(r.runId)}" title="${pEsc(r.summary || "")}">
         <div class="prow-main">
           <span class="pname">${pEsc(r.file)}</span>
-          <span class="pversion">${r.iterations} iteration(s) · ${r.eventCount} event(s)</span>
+          <span class="pversion">${pEsc(r.iterations)} iteration(s) · ${pEsc(r.eventCount)} event(s)</span>
           <span class="${outcomeClass(r.outcome)}">${pEsc(r.outcome)}</span>
         </div>
       </div>`).join("");
@@ -646,7 +646,7 @@ async function replayRun(runId) {
         const booted = evts.find((e) => e.kind === "loop-done" && e.outcome === "booted");
         html += `
           <div class="reflect-iteration${failed ? " failed" : ""}${booted ? " booted" : ""}">
-            <div class="prow-main"><span class="pname">iteration ${iter}</span></div>
+            <div class="prow-main"><span class="pname">iteration ${pEsc(iter)}</span></div>
             ${evts.map((e) => {
               let note = e.kind;
               if (e.kind === "validate-result") note = `validate: ${e.report?.status} (${e.report?.summary?.errors ?? 0} err, ${e.report?.summary?.warnings ?? 0} warn)`;

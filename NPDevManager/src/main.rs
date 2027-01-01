@@ -2573,7 +2573,7 @@ fn manager_version_description() -> String {
 }
 
 const VERSION_DESCRIPTION: &str =
-    "0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
+    "0.13.73: Text from the pack list, a model list or an app folder can no longer run in the window. Before that, 0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
      rebuilding an app no longer deletes. Before that, 0.13.68: When a change could lose data, Start & stop now says so and where to read how to keep it (it used to \
      stay on Starting, or say nothing while the app ran). Before that, 0.13.67: New app can start from a ready-made app (Appointments, Field service, Small shop) and shows what to \
      try first, and it already proposes the folder to create it in. Adding a ready-made part says who does its work \
@@ -2587,7 +2587,7 @@ const VERSION_DESCRIPTION: &str =
 /// alongside `manager_version_description` on every bump. The timestamp half is NOT hand-maintained
 /// here: `build.rs` stamps `NPDEV_MANAGER_BUILD_TIMESTAMP` at compile time, so a rebuild without a
 /// version bump is still visible at a glance instead of looking identical to the last one.
-const CURRENT_VERSION_TITLE: &str = "Share screen: stopping says when the link is still open";
+const CURRENT_VERSION_TITLE: &str = "Security: outside text cannot run in the window";
 
 #[tauri::command]
 fn manager_build_stamp() -> String {
@@ -5327,6 +5327,54 @@ mod app_target_dir_tests {
         // The `<model>-app` sibling convention every lookup relies on is unchanged.
         let built = format!("{}-app", a.to_string_lossy());
         assert_eq!(model_dir_of_app(&built).as_deref(), Some(a.to_string_lossy().as_ref()));
+    }
+}
+
+#[cfg(test)]
+mod page_injection_tests {
+    /// Text from the pack list, a model list or an app folder goes into attributes, so every HTML
+    /// escape helper in ui/ must escape both quotes too: `textContent` -> `innerHTML` leaves them.
+    #[test]
+    fn every_html_escape_also_escapes_quotes() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let mut helpers = 0;
+        for entry in std::fs::read_dir(&ui).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("js") {
+                continue;
+            }
+            for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                if line.trim_start().starts_with("return div.innerHTML") {
+                    helpers += 1;
+                    assert!(
+                        line.contains("&quot;") && line.contains("&#39;"),
+                        "{}:{}",
+                        path.display(),
+                        n + 1
+                    );
+                }
+            }
+        }
+        assert!(helpers >= 13, "only {helpers} escape helpers found: did their shape change?");
+    }
+
+    /// The page policy is what stops anything an escape misses. It must keep refusing inline script and
+    /// still let the Studio preview frame and read the running app on this machine.
+    #[test]
+    fn the_page_policy_refuses_inline_script() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().expect("a CSP is set");
+        let directive = |name: &str| {
+            csp.split(';')
+                .map(str::trim)
+                .find(|d| d.split_whitespace().next() == Some(name))
+                .unwrap_or_else(|| panic!("{name} is missing: {csp}"))
+        };
+        assert_eq!(directive("script-src"), "script-src 'self'");
+        for name in ["frame-src", "connect-src"] {
+            assert!(directive(name).contains("http://localhost:*"), "{csp}");
+            assert!(directive(name).contains("http://127.0.0.1:*"), "{csp}");
+        }
     }
 }
 

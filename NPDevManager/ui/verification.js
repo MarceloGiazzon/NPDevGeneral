@@ -35,7 +35,7 @@ const verifyState = {
 function verifyEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 // §1.2 derived state, reproduced from npdev_panel.kanban_column so the drawing matches the CLI's
@@ -54,7 +54,7 @@ function kanbanColumn(item, now) {
 
 function dur(value) {
   if (value == null) return "—";
-  return value >= 60 ? `${(value / 60).toFixed(1)} min` : `${value}s`;
+  return value >= 60 ? `${(value / 60).toFixed(1)} min` : `${Number(value)}s`;
 }
 
 function relativeTime(iso) {
@@ -121,7 +121,7 @@ async function runItem(itemId) {
       `${result.itemId}: ${String(result.result || "?").toUpperCase()} in ` +
       `${dur(result.durationSeconds)}` +
       (ledger.recorded ? " · recorded in the ledger" : " · NOT recorded") +
-      (result.controlled && result.controlled.stderr ? ` · ${verifyEsc(String(result.controlled.stderr).slice(0, 300))}` : ""),
+      (result.controlled && result.controlled.stderr ? ` · ${String(result.controlled.stderr).slice(0, 300)}` : ""),
       bad);
     refreshVerification();
   } catch (error) {

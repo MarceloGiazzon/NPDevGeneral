@@ -33,7 +33,7 @@ function stripAnsi(text) {
 function sEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : stripAnsi(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function sToast(message, bad) {
@@ -124,7 +124,7 @@ async function refreshScrapList() {
             (d) => `
         <div class="runrow" data-def="${sEsc(d.file)}">
           <span class="dot ${d.hasBaseline ? "green" : ""}"></span>
-          <span>${sEsc(d.name)}<br><span class="meta">${d.stepCount} steps${d.hasBaseline ? " · baseline accepted" : ""}</span></span>
+          <span>${sEsc(d.name)}<br><span class="meta">${Number(d.stepCount) || 0} steps${d.hasBaseline ? " · baseline accepted" : ""}</span></span>
           <span><button class="btn" data-play="${sEsc(d.file)}" data-needs-engine="1">▶</button></span>
         </div>`
           )
@@ -139,9 +139,9 @@ async function refreshScrapList() {
         <div class="runrow" data-run="${sEsc(r.runId)}">
           <span class="dot ${r.verdict && r.verdict.green ? "green" : "red"}"><span class="np-sr-only">${r.verdict && r.verdict.green ? "green" : "red"}</span></span>
           <span>${sEsc((r.definition && r.definition.scenarioName) || r.runId)}
-            <br><span class="meta">${sEsc(r.startedAt || r.runId)} · ${r.stepCount || 0} steps${
+            <br><span class="meta">${sEsc(r.startedAt || r.runId)} · ${Number(r.stepCount) || 0} steps${
               r.baselineDiff && r.baselineDiff.screenshotsChanged
-                ? ` · ${r.baselineDiff.screenshotsChanged} screenshot(s) changed`
+                ? ` · ${Number(r.baselineDiff.screenshotsChanged)} screenshot(s) changed`
                 : ""
             }</span></span>
           <span>
@@ -197,10 +197,10 @@ function renderRun(run) {
     .map(
       (s) => `
       <div class="tstep ${sEsc(s.status)}">
-        <span class="idx">${s.index}</span>
+        <span class="idx">${Number(s.index)}</span>
         <span class="action">${sEsc(s.action || "")}</span>
         <span>${sEsc(s.label || "")}</span>
-        <span class="dur">${s.durationMs ? s.durationMs + " ms" : ""}</span>
+        <span class="dur">${s.durationMs ? Number(s.durationMs) + " ms" : ""}</span>
         ${s.error ? `<span class="err">${sEsc(s.error)}</span>` : ""}
       </div>`
     )
@@ -256,7 +256,7 @@ function renderRun(run) {
       <div class="irow"><span class="k">model sha256</span><span class="v">${sEsc(target.modelSha256 || "—")}</span><span></span></div>
       <div class="irow"><span class="k">platform</span><span class="v">${sEsc(target.platform || "—")}</span><span></span></div>
       <div class="irow"><span class="k">target</span><span class="v">${sEsc(target.baseUrl || "—")} · ${sEsc(target.engine || "—")}</span><span></span></div>
-      ${diff ? `<div class="irow"><span class="k">vs baseline</span><span class="v">${diff.screenshotsChanged} screenshot(s) changed, text ${diff.textChanged ? "changed" : "unchanged"}</span><span></span></div>` : ""}
+      ${diff ? `<div class="irow"><span class="k">vs baseline</span><span class="v">${Number(diff.screenshotsChanged)} screenshot(s) changed, text ${diff.textChanged ? "changed" : "unchanged"}</span><span></span></div>` : ""}
 
       <h3 style="margin-top:14px">Steps</h3>
       <div class="timeline">${steps || '<p class="subtitle">no steps recorded</p>'}</div>
@@ -320,7 +320,7 @@ async function playRoutine(file) {
   const rows = (pre.checks || [])
     .map(
       (c) => `
-      <div class="pre ${c.status}">
+      <div class="pre ${sEsc(c.status)}">
         <span class="mark">${c.status === "pass" ? "✓" : "!"}</span>
         <span class="name">${sEsc(c.name)}</span>
         <span class="detail">${sEsc(c.detail || "")}</span>

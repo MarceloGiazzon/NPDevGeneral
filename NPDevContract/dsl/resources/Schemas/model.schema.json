@@ -3760,7 +3760,7 @@
           "type": "boolean"
         },
         "trigger": {
-          "description": "FORM P3-T5a: what starts this flow. \"api\" (the default) or exactly one of event (optionally with a condition in the one expression language), schedule (a cron, folded into the flow's schedule; declaring both schedule and trigger.schedule is refused) or webhook (a hook name). An event trigger runs the flow (as the system principal of the event's tenant) whenever the event is published; a webhook trigger names a capability that declares an inbound door and runs on every verified delivery; a schedule trigger runs from its cron.",
+          "description": "FORM P3-T5a: what starts this flow. \"api\" (the default) or exactly one of event (optionally with a condition in the one expression language), schedule (a cron, folded into the flow's schedule; declaring both schedule and trigger.schedule is refused) or webhook (a hook name). An event trigger runs the flow whenever the event is published, as the system principal of the event's tenant only when the flow declares runAs \"system\" (otherwise as the event's actor with the base role USER); a webhook trigger names a capability that declares an inbound door and runs on every verified delivery; a schedule trigger runs from its cron.",
           "oneOf": [
             { "const": "api" },
             {

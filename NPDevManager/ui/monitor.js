@@ -32,7 +32,7 @@ const monitorState = {
 function esc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function toast(message, bad) {
@@ -310,7 +310,7 @@ function cardHtml(app) {
     ["DATA", dataPolicyBadge(app)],
     ["APP", `<span title="${dir}">${esc(shortPath(app.appDir))}</span>`],
     ["OPS", app.opsDir ? esc(shortPath(app.opsDir, 34)) : "—"],
-    ["PID", app.pid ? `${app.pid} · port ${app.port || "—"}` : `port ${app.port || "—"}`],
+    ["PID", app.pid ? `${esc(app.pid)} · port ${esc(app.port || "—")}` : `port ${esc(app.port || "—")}`],
     ["BUILT", app.builtAt ? esc(app.builtAt) : "<small>not built yet</small>"],
     ["TRUTH", truthRow(app)],
     ["ORIGIN", esc(app.origin) + ` <small>(${esc(app.discoveredBy || "?")})</small>`],
@@ -321,7 +321,7 @@ function cardHtml(app) {
   const message = app.healthDetail
     ? esc(app.healthDetail)
     : state === "running"
-      ? `health: UP · ${app.explorations && app.explorations.definitionCount ? app.explorations.definitionCount + " exploration(s)" : "no explorations yet"}`
+      ? `health: UP · ${app.explorations && app.explorations.definitionCount ? Number(app.explorations.definitionCount) + " exploration(s)" : "no explorations yet"}`
       : "";
 
   const explore = app.explorations || {};
@@ -338,7 +338,7 @@ function cardHtml(app) {
       <div class="phos">
         <div class="scr-head">
           <span class="app">${esc((app.name || "").toUpperCase())}</span>
-          <span class="st">${STATUS_LABEL[state] || state}</span>
+          <span class="st">${esc(STATUS_LABEL[state] || state)}</span>
         </div>
         <hr class="scr-rule">
         <dl class="kv">${kv}</dl>
@@ -346,7 +346,7 @@ function cardHtml(app) {
       </div>
     </div>
     <div class="side">
-      <div class="side-st">${STATUS_LABEL[state] || state} ${exploreLight}</div>
+      <div class="side-st">${esc(STATUS_LABEL[state] || state)} ${exploreLight}</div>
       <dl class="kv">${kv}</dl>
       <p class="scr-msg">${message}</p>
     </div>

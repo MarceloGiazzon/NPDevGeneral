@@ -36,9 +36,10 @@ import static com.npdev.runtime.support.crud.valuecoercion.ValueCoercionSupport.
  * the same event-condition grammar ({@code $event}, {@code $event.<path>}, a bare payload field).
  *
  * <p><b>Who runs it.</b> {@link ExecutionContext#system} for the event's tenant (the home tenant when
- * the envelope carries none or the reserved {@code default} sentinel) -- exactly what the cron
- * scheduler and the webhook {@code startFlow} door do, so the flow's own {@code runAs}/{@code expose}
- * rules decide nothing about authorization here: an event is not an HTTP caller.</p>
+ * the envelope carries none or the reserved {@code default} sentinel) ONLY when the flow declares
+ * {@code runAs: "system"}. Otherwise the actor of the event with the base role: whoever can make an
+ * event be published must not get more through it than they are (2027-01-01; before, every trigger
+ * flow ran as the system).</p>
  *
  * <p><b>Double firing (decision, 2026-11-15).</b> An orchestration rule and a trigger flow that name
  * the same event are two independent subscriptions: both fire, in subscription order. Nothing
@@ -120,9 +121,10 @@ public class FlowEventTriggerService {
                 }
                 String flowName = flow.getName();
                 String condition = trigger.condition();
+                boolean runAsSystem = "system".equals(flow.getRunAs());
                 try {
                     subscriptions.add(kernelRunner.subscribeEvent(
-                            trigger.event().trim(), envelope -> fire(flowName, condition, envelope)));
+                            trigger.event().trim(), envelope -> fire(flowName, condition, runAsSystem, envelope)));
                 } catch (Exception failure) {
                     LOG.log(Level.WARNING, "Failed to subscribe trigger flow " + flowName
                             + " to event " + trigger.event(), failure);
@@ -143,7 +145,7 @@ public class FlowEventTriggerService {
     }
 
     /** Package-visible so tests can drive one delivery without a bus. Never throws. */
-    void fire(String flowName, String condition, EventEnvelope envelope) {
+    void fire(String flowName, String condition, boolean runAsSystem, EventEnvelope envelope) {
         if (envelope == null) {
             return;
         }
@@ -168,8 +170,12 @@ public class FlowEventTriggerService {
             boolean finishedOk = false;
             try {
                 String tenant = tenantFor(envelope);
-                ExecutionResult result = kernelRunner.execute(
-                        flowName, new LinkedHashMap<>(payload), ExecutionContext.system(tenant));
+                // The event's actor with the base role, never their roles: an event carries no roles, and a flow
+                // listening to what an administrator does must not borrow the administrator's rights.
+                ExecutionContext principal = runAsSystem
+                        ? ExecutionContext.system(tenant)
+                        : ExecutionContext.of(tenant, envelope.actorId());
+                ExecutionResult result = kernelRunner.execute(flowName, new LinkedHashMap<>(payload), principal);
                 finishedOk = result != null && result.getStatus() == ExecutionStatus.OK;
                 if (!finishedOk) {
                     LOG.warning("Trigger flow " + flowName + " (tenant " + tenant + ", event "

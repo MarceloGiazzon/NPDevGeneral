@@ -40,21 +40,32 @@ class FlowEventTriggerServiceTest {
     /** Records every flow the kernel starts: "flow@tenant". */
     private static final class RecordingTracer implements ExecutionTracer {
         final List<String> starts = new CopyOnWriteArrayList<>();
+        final List<String> actors = new CopyOnWriteArrayList<>();
         volatile Runnable onStart = () -> { };
 
         @Override
         public void onFlowStart(FlowTraceMeta meta, long startedAtEpochMs) {
             starts.add(meta.flowName() + "@" + meta.tenantId());
+            actors.add(String.valueOf(meta.actorId()));
             onStart.run();
         }
     }
 
     private static CompiledFlow triggerFlow(String name, String event, String condition) {
+        return triggerFlow(name, event, condition, "system");
+    }
+
+    /** A trigger flow that does not declare {@code runAs: "system"}. */
+    private static CompiledFlow plainTriggerFlow(String name, String event) {
+        return triggerFlow(name, event, null, null);
+    }
+
+    private static CompiledFlow triggerFlow(String name, String event, String condition, String runAs) {
         return new CompiledFlow(
                 name, "Order", "sync",
                 List.of(new CompiledFlowStep("return", "return", null, null, List.of(), null, null, "$input", null)),
                 null, null, null, false, null, null,
-                new CompiledFlowTrigger("event", event, condition, null), "internal", "system");
+                new CompiledFlowTrigger("event", event, condition, null), "internal", runAs);
     }
 
     private static CompiledModel model(CompiledFlow... flows) {
@@ -107,6 +118,30 @@ class FlowEventTriggerServiceTest {
         Harness h = harness(triggerFlow("OnShelf", EVENT, null));
         h.bus.publish(event(EVENT, Map.of("name", "A"), "tenant-a"));
         assertEquals(List.of("OnShelf@tenant-a"), h.tracer.starts);
+        h.service.stop();
+    }
+
+    @Test
+    void aTriggerWithoutRunAsSystemRunsAsTheEventsActorNotAsTheSystem() {
+        Harness h = harness(plainTriggerFlow("OnShelf", EVENT));
+        h.bus.publish(EventEnvelope.create(EVENT, Map.of(), "c-actor", "cause", "external", 0, "t", "maria"));
+        assertEquals(List.of("maria"), h.tracer.actors);
+        h.service.stop();
+    }
+
+    @Test
+    void aRunAsSystemTriggerStillRunsAsTheSystem() {
+        Harness h = harness(triggerFlow("OnShelf", EVENT, null));
+        h.bus.publish(EventEnvelope.create(EVENT, Map.of(), "c-system", "cause", "external", 0, "t", "maria"));
+        assertEquals(List.of("system:scheduler"), h.tracer.actors);
+        h.service.stop();
+    }
+
+    @Test
+    void anEventWithoutActorRunsAPlainTriggerAsAnonymous() {
+        Harness h = harness(plainTriggerFlow("OnShelf", EVENT));
+        h.bus.publish(event(EVENT, Map.of(), "t"));
+        assertEquals(List.of("anonymous"), h.tracer.actors);
         h.service.stop();
     }
 
@@ -213,7 +248,7 @@ class FlowEventTriggerServiceTest {
     void failureInsideTheFlowNeverReachesThePublisher() {
         // The model names a flow the provider does not know, so execute() fails; the publisher must not notice.
         Harness h = harness(triggerFlow("OnShelf", EVENT, null));
-        assertDoesNotThrow(() -> h.service.fire("NoSuchFlow", null, event(EVENT, Map.of(), "t")));
+        assertDoesNotThrow(() -> h.service.fire("NoSuchFlow", null, false, event(EVENT, Map.of(), "t")));
         h.tracer.onStart = () -> { throw new IllegalStateException("boom"); };
         assertDoesNotThrow(() -> h.bus.publish(event(EVENT, Map.of(), "t")));
         h.service.stop();

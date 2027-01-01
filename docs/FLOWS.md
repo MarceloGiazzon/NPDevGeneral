@@ -226,8 +226,12 @@ supplied (`ProcedureRunner.execute(definition, ...)`); declared procedures still
 Flow-level keys: `expose` is `api` (default), `ui` or `internal`; only `api` flows get a public
 `POST /api/flows/{name}/execute` (also refused by the direct-execution gateway and left out of OpenAPI), and an
 `internal` flow is started by `callFlow`. `runAs: system` runs every step as the tenant's system principal with the
-caller kept for audit (`ProcedureElevation`); the caller still needs `flow.execute` to start it. `trigger` starts a flow without an HTTP call, always as
-the system principal (never a caller): `{event, condition}` runs it whenever the event is published
+caller kept for audit (`ProcedureElevation`); the caller still needs `flow.execute` to start it. `trigger` starts a flow without an HTTP call. An
+event trigger runs as the system principal only when the flow declares `runAs: "system"`; otherwise it runs as the
+event's actor with the base role `USER` (never the actor's other roles, so a flow listening to what an administrator
+does cannot borrow the administrator's rights); `{schedule}` and `{webhook}` always run as the system. Whatever they
+run as, flow and procedure steps never read or write a `system` concept (password hashes, reset tokens, two-step
+secrets, sessions). `{event, condition}` runs it whenever the event is published
 (`FlowEventTriggerService`, tenant of the event or the home tenant, `condition` over `$event`, once per event id, a re-emitting chain is cut at depth 8, failures never reach the publisher);
 `{webhook}` names a capability that declares `inbound` and runs on every verified delivery with the mapped payload
 (at most one flow per door; fan out with `inbound.eventName` and flows whose trigger is an event; a failing flow answers 500 so the sender retries); `{schedule}` is the flow's cron. Several flows may name the
@@ -402,8 +406,8 @@ The steps after an `awaitEvent` run as the person who **started** the flow, not 
 resumed it. Reads, writes, deletes and called flows keep that person's id and the roles they had at the start, which
 the kernel recorded then (`FlowActor`); a role granted or removed during the wait does not change the running flow. So
 if the approver may do something the requester may not, a step after the approval is still refused. Use
-`runAs: "system"` when the rest of the flow is the application's own work; a flow started by a `trigger` already runs
-as the system.
+`runAs: "system"` when the rest of the flow is the application's own work; a flow started by an event `trigger` runs
+as the system only with `runAs: "system"` (a schedule or webhook trigger always does).
 
 ### Human tasks — the optional `task` block (PROC-1)
 

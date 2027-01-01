@@ -126,8 +126,10 @@ check("an answered task is gone from My tasks", not ({e1, e2} & {t.get("executio
 decisions = {d.get("requestId"): d for d in listing("appr", DEC)[1]}
 check("the approver sees one decision row per decided request", r1.get("id") in decisions and r2.get("id") in decisions, sorted(decisions))
 check("the decision row carries status, decider and comment", decisions.get(r1.get("id"), {}).get("status") == "APPROVED" and decisions.get(r1.get("id"), {}).get("comment") == "go ahead", decisions.get(r1.get("id")))
-s, _ = call("req", "GET", DEC + "?limit=10")
-check("a requester cannot read the decision rows", s in (401, 403), s)
+s, seen = listing("req", DEC)
+# Refused outright when the app does not grant the requester the concept; an empty list when it does (the pack's
+# read rule still hides every row).
+check("a requester cannot read the decision rows", s in (401, 403) or (s == 200 and not seen), (s, len(seen or [])))
 
 # ---- lifecycle: a decided request is final
 s, r = call("admin", "PATCH", f"{REQ}/{r2.get('id')}", {"status": "APPROVED"})

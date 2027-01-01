@@ -113,7 +113,7 @@ async function loadHosting() {
       hostingState.pickedRung = 1;
     }
   } catch (err) {
-    stateEl.textContent = `Could not read this app's sharing state -- ${escapeHtml(String(err))}`;
+    stateEl.textContent = `Could not read this app's sharing state -- ${String(err)}`;
     hostingState.status = null;
     hostingState.check = null;
     hostingState.targets = null;
@@ -160,7 +160,7 @@ async function copyShareUrl(url) {
       setTimeout(() => { btn.textContent = original; }, 1500);
     }
   } catch (err) {
-    if (btn) btn.textContent = `Could not copy -- ${escapeHtml(String(err))}`;
+    if (btn) btn.textContent = `Could not copy -- ${String(err)}`;
   }
 }
 
@@ -175,7 +175,7 @@ async function stopSharing() {
     if (down && down.ok === false) stillUp = down.detail || "";
     hostingState.status = await hInvoke("host_status", { appDir: hostingState.appDir });
   } catch (err) {
-    document.getElementById("hosting-app-state").textContent = `Could not stop sharing -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Could not stop sharing -- ${String(err)}`;
   }
   renderHosting();
   if (stillUp) document.getElementById("hosting-app-state").textContent = `Could not stop sharing -- ${stillUp}`;
@@ -260,7 +260,7 @@ async function mintHostKey() {
     hostingState.mintedKey = minted.key || null;
     hostingState.keys = await hInvoke("host_keys", { appDir: hostingState.appDir, new: false });
   } catch (err) {
-    document.getElementById("hosting-app-state").textContent = `Could not mint a key -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Could not mint a key -- ${String(err)}`;
   }
   renderHosting();
 }
@@ -830,7 +830,7 @@ async function runPrimaryAction() {
     unlisten();
     hostingState.busy = false;
     hostingState.progress = null;
-    document.getElementById("hosting-app-state").textContent = `Could not share this app -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Could not share this app -- ${String(err)}`;
     renderHosting();
   }
 }
@@ -878,7 +878,7 @@ async function runDeployAction() {
     }
     hostingState.deployResult = await hInvoke("host_deploy", { appDir: hostingState.appDir });
   } catch (err) {
-    document.getElementById("hosting-app-state").textContent = `Could not deploy this app -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Could not deploy this app -- ${String(err)}`;
   } finally {
     hostingState.busy = false;
     renderHosting();
@@ -903,7 +903,7 @@ async function rebuildOnRequiredEngine() {
     await loadHosting();
     await runDeployAction();
   } catch (err) {
-    document.getElementById("hosting-app-state").textContent = `Rebuild failed -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Rebuild failed -- ${String(err)}`;
     if (btn) { btn.disabled = false; btn.textContent = "Rebuild"; }
   }
 }
@@ -944,7 +944,7 @@ async function runRemoteCheck() {
   try {
     hostingState.remoteCheck = await hInvoke("host_check", { appDir: hostingState.appDir, fix: false, remote: url });
   } catch (err) {
-    document.getElementById("hosting-app-state").textContent = `Could not check the remote deployment -- ${escapeHtml(String(err))}`;
+    document.getElementById("hosting-app-state").textContent = `Could not check the remote deployment -- ${String(err)}`;
   }
   renderDeploy();
 }

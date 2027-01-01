@@ -141,7 +141,8 @@ public class ProcedureRunner {
             throw new IllegalStateException("ConceptGateway is required to execute procedures.");
         }
         DefaultProcedureExecutor executor = new DefaultProcedureExecutor(
-                conceptGateway,
+                // Model code never reads or writes a system concept, not even as the system.
+                com.finalexec.auth.IdentityRowGuardConceptGateway.forModelSteps(conceptGateway),
                 com.npdev.kernel.procedures.ProcedureExecutionLimits.defaults(),
                 buildQueriesByName(),
                 null

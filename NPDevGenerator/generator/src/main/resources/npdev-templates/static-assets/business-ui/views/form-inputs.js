@@ -1400,40 +1400,43 @@
     }
 
 
-    // Whitelist-based HTML sanitizer for field.widget="richtext" -- parses real DOM (a fresh, never-
-    // inserted <div>) and walks it rather than using a regex, because a regex cannot correctly reason
-    // about nested/malformed markup and is the classic way an HTML sanitizer turns out to be bypassable.
-    // Keeps only RICHTEXT_ALLOWED_TAGS, unwrapping (not deleting) any other element so plain pasted
-    // text/structure survives; strips EVERY attribute from a kept element (no href/src/style/onXXX --
-    // this widget has no legitimate use for any of them), and drops any non-element/non-text node
-    // (comments, processing instructions). Used both on every editor change and when first rendering
-    // a stored value, so a value written before this sanitizer existed (or written some other way)
-    // gets cleaned on next read, not just on next edit.
+    // Whitelist-based HTML sanitizer for field.widget="richtext". DOMParser reads the markup into an INERT document
+    // (nothing in it runs or loads), and the answer is a NEW tree built from what was read: only the tags below are
+    // created, with no attribute, plus text. No element of the input is moved or reused, so the walk cannot miss one.
+    // Any other element (a link included) is unwrapped, so its text survives, except RICHTEXT_DROPPED_TAGS, which go
+    // with their content. Never assign the raw value to innerHTML, not even on a detached element of this document:
+    // <img onerror> runs there. Used on every editor change and when a stored value is first shown, so a value written
+    // some other way (the API) is cleaned on read.
     const RICHTEXT_ALLOWED_TAGS = new Set(["B", "STRONG", "I", "EM", "UL", "OL", "LI", "BR", "P"]);
+    const RICHTEXT_DROPPED_TAGS = new Set(["SCRIPT", "STYLE", "IFRAME", "TEMPLATE"]);
 
     function sanitizeRichText(html) {
-      const container = document.createElement("div");
-      container.innerHTML = html || "";
-      (function clean(node) {
-        Array.from(node.childNodes).forEach(function (child) {
-          if (child.nodeType === Node.ELEMENT_NODE) {
-            if (!RICHTEXT_ALLOWED_TAGS.has(child.tagName)) {
-              while (child.firstChild) {
-                node.insertBefore(child.firstChild, child);
-              }
-              node.removeChild(child);
-              return;
-            }
-            Array.from(child.attributes).forEach(function (attr) {
-              child.removeAttribute(attr.name);
-            });
-            clean(child);
-          } else if (child.nodeType !== Node.TEXT_NODE) {
-            node.removeChild(child);
+      const inert = new DOMParser().parseFromString(String(html || ""), "text/html");
+      const out = document.createElement("div");
+      (function copy(from, to) {
+        // Array.prototype.forEach: a <form> can shadow its own childNodes with a named input (DOM clobbering).
+        Array.prototype.forEach.call(from.childNodes || [], function (child) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            to.appendChild(document.createTextNode(child.nodeValue));
+            return;
           }
+          if (child.nodeType !== Node.ELEMENT_NODE) {
+            return;
+          }
+          const tag = String(child.tagName).toUpperCase();
+          if (RICHTEXT_DROPPED_TAGS.has(tag)) {
+            return;
+          }
+          if (!RICHTEXT_ALLOWED_TAGS.has(tag)) {
+            copy(child, to);
+            return;
+          }
+          const kept = document.createElement(tag.toLowerCase());
+          to.appendChild(kept);
+          copy(child, kept);
         });
-      })(container);
-      return container.innerHTML;
+      })(inert.body, out);
+      return out.innerHTML;
     }
 
 

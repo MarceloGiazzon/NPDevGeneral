@@ -11,7 +11,7 @@ const { invoke: secretsInvoke } = window.__TAURI__.core;
 function secretsEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function secretsStatus(message, bad) {

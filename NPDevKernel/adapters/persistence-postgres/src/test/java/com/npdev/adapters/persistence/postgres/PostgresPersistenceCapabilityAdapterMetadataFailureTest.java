@@ -117,11 +117,16 @@ class PostgresPersistenceCapabilityAdapterMetadataFailureTest {
         // injection -- is exactly what this test proves.
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> adapter.exists("Widget", hostileField, "owner-a"));
-        String message = thrown.getMessage().toLowerCase();
+        // The caller's message no longer carries the database's words (they go to the server log), so the
+        // database's own answer is read from the cause.
+        assertFalse(thrown.getMessage().toLowerCase().contains("drop table"),
+                "the caller's message must not echo the statement: " + thrown.getMessage());
+        String message = String.valueOf(thrown.getCause() == null ? null : thrown.getCause().getMessage())
+                .toLowerCase();
         assertTrue(message.contains("does not exist"),
-                "expected a benign 'column does not exist' error, got: " + thrown.getMessage());
+                "expected a benign 'column does not exist' error, got: " + message);
         assertFalse(message.contains("unterminated") || message.contains("syntax"),
-                "must never be a syntax-error-shaped failure: " + thrown.getMessage());
+                "must never be a syntax-error-shaped failure: " + message);
 
         // The table must still exist -- the blunt, unambiguous proof nothing was ever actually
         // executed as separate statements.

@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - an event-triggered flow runs as the system only with `runAs: "system"`
+
+Before, every flow with an event `trigger` ran as the system principal, so whoever could make that event be published got the system's rights through it. Now such a flow runs as the event's actor with the base role `USER` unless it declares `runAs: "system"`; `schedule` and `webhook` triggers still run as the system. Flow and procedure steps can no longer read or write a `system` concept (password hashes, reset tokens, two-step secrets, sessions), whatever they run as. A trigger flow that must write what the person may not adds `"runAs": "system"`. Build the app again.
+
 ## 2027-01-01 - access and data holes closed
 
 A record in a `terminal` state is changed or deleted only by ADMIN or the platform (the update or flow run that moves it into that state still finishes its own work on it); an owned composition child with no `access` rule follows its parent's; a total or group over a field the caller is not shown is refused, and a filter or sort on it finds or orders nothing; a flow cannot create a record in a state the caller chose, and a create with a taken id answers 409; a plain `persistence.save` moves `version`; a file field takes only a file descriptor, and another record's key only from someone who reads that record; persistence errors name the concept, not the table or SQL. Build the app again.

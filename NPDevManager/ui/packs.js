@@ -22,7 +22,7 @@ const T = (text, params) => window.NPDevI18n.tr(text, params);
 function packsEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function packsLocale() {

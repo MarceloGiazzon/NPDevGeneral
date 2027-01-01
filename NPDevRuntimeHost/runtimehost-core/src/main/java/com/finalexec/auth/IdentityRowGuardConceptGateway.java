@@ -48,13 +48,35 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
     private final Supplier<CompiledModel> model;
     private final AuditLogStore auditLogStore;
     private final boolean guardIdentityWrites;
+    /** The app's own flow and procedure steps: a system concept is refused whoever they run as. */
+    private final boolean modelSteps;
 
     public IdentityRowGuardConceptGateway(ConceptGateway delegate, Supplier<CompiledModel> model,
                                           AuditLogStore auditLogStore, boolean guardIdentityWrites) {
+        this(delegate, model, auditLogStore, guardIdentityWrites, false);
+    }
+
+    private IdentityRowGuardConceptGateway(ConceptGateway delegate, Supplier<CompiledModel> model,
+                                           AuditLogStore auditLogStore, boolean guardIdentityWrites,
+                                           boolean modelSteps) {
         this.delegate = delegate;
         this.model = model;
         this.auditLogStore = auditLogStore;
         this.guardIdentityWrites = guardIdentityWrites;
+        this.modelSteps = modelSteps;
+    }
+
+    /**
+     * For the steps of the app's own flows and procedures. Model code (a pack's included) never reads or writes a
+     * {@code system} concept -- password hashes, reset tokens, two-step secrets, sessions -- not even in a flow that
+     * runs as the system: the raw persistence call already refuses them to every flow
+     * ({@link SystemConceptCapabilityGuard}), and the concept steps now agree.
+     */
+    public static ConceptGateway forModelSteps(ConceptGateway gateway) {
+        return gateway instanceof IdentityRowGuardConceptGateway guard
+                ? new IdentityRowGuardConceptGateway(
+                        guard.delegate, guard.model, guard.auditLogStore, guard.guardIdentityWrites, true)
+                : gateway;
     }
 
     /**
@@ -209,7 +231,7 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
 
     private void refuseRead(String conceptName, ExecutionContext context) {
         CompiledConcept concept = concept(conceptName);
-        if (concept != null && concept.isSystem() && !isOperatorOrPlatform(context)) {
+        if (concept != null && concept.isSystem() && (modelSteps || !isOperatorOrPlatform(context))) {
             refuse("system_concept.read", SYSTEM_CODE, concept,
                     "These records are kept by the platform and are not available through the record API", context);
         }
@@ -217,10 +239,10 @@ public final class IdentityRowGuardConceptGateway implements ConceptGateway {
 
     private void refuseWrite(String conceptName, ExecutionContext context) {
         CompiledConcept concept = concept(conceptName);
-        if (concept == null || isOperatorOrPlatform(context)) {
+        if (concept == null) {
             return;
         }
-        if (concept.isSystem()) {
+        if (concept.isSystem() && (modelSteps || !isOperatorOrPlatform(context))) {
             refuse("system_concept.write", SYSTEM_CODE, concept,
                     "These records are kept by the platform and are not available through the record API", context);
         }

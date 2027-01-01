@@ -63,6 +63,12 @@ class BusinessUiScreenScriptsTest {
         runNodeTest(Path.of("src/test/js/ready-lists.test.cjs"));
     }
 
+    /** Stored rich text is rebuilt from an allow-list: no handler, no attribute, no script address reaches the page. */
+    @Test
+    void richTextIsRebuiltFromAnAllowList() throws Exception {
+        runNodeTest(Path.of("src/test/js/richtext-sanitize.test.cjs"));
+    }
+
     private static void runNodeTest(Path nodeTest) throws Exception {
         Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
         assertTrue(Files.exists(nodeTest), "the node test is part of the repo: " + nodeTest.toAbsolutePath());

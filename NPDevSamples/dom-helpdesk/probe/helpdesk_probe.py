@@ -203,7 +203,12 @@ for who in ("admin", "agent", "mgr"):
 if "req3" in KEYS:
     s, b, none = tickets_of("req3")
     check("a requester who raised nothing sees an empty list", s == 200 and not none and (not isinstance(b, dict) or b.get("total", 0) == 0), (s, b))
-check("a requester still cannot read comments (staff only)", call("req", "GET", P + "ticket_comments")[0] in (401, 403), None)
+# Refused outright when the app does not grant the requester the concept; an empty list when it does (the pack's
+# read rule still hides every row).
+s, b = call("req", "GET", P + "ticket_comments?limit=1000")
+seen = b.get("rows", []) if isinstance(b, dict) else (b or [])
+check("a requester still cannot read comments (staff only)", s in (401, 403) or (s == 200 and not seen),
+      (s, len(seen) if isinstance(seen, list) else seen))
 
 # derived queries over tickets, as a requester: each must be scoped to their own tickets, never the whole queue
 for me, other_no in (("req", "TB" + R), ("req2", "TA" + R)):

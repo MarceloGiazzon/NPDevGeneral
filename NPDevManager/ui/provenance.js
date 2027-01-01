@@ -14,7 +14,7 @@ const provState = {
 function provEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function shortDigest(digest) {
@@ -53,7 +53,7 @@ function renderNodes() {
   }
   box.innerHTML = names.map((name) => {
     const node = nodes[name];
-    const count = (node.artifacts || []).length;
+    const count = Number((node.artifacts || []).length) || 0;
     const selected = name === provState.selectedNode;
     return `
       <div class="prow${selected ? " selected" : ""}" data-node="${provEsc(name)}" title="table ${provEsc(node.table || "")}">
@@ -95,7 +95,7 @@ function renderDetail() {
       <div class="prov-artifact" data-path="${provEsc(a.path || "")}">
         <div class="prow-main">
           ${artifactBadge(a.type)}
-          <span class="pdigest" title="full ${provEsc(a.digest || "")}">${shortDigest(a.digest)}</span>
+          <span class="pdigest" title="full ${provEsc(a.digest || "")}">${provEsc(shortDigest(a.digest))}</span>
         </div>
         <div class="prov-path">${provEsc(a.type === "frontend-route" ? (a.note || a.path) : a.path)}</div>
         ${a.note && a.type !== "frontend-route" ? `<div class="prov-note">${provEsc(a.note)}</div>` : ""}

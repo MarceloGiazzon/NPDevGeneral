@@ -108,7 +108,7 @@ sections:
     | Flow | `flows[]` | A non-CRUD action (`POST /api/flows/<Name>/execute`) made of `steps[]`. |
     | Capability | `capabilities[]` (+ its `adapter`) | A verb a flow calls (notification, webhook, http...), bound to an adapter. |
     | Event | `events[]` (or nested in a concept) | A broadcast fact; emitted by a flow step or a lifecycle transition. |
-    | Event-triggered flow | `flows[]` with `trigger` | "when event X → do Y": a flow whose `trigger` is `{"event":"X"}` (optional `condition`) runs by itself whenever X is published. |
+    | Event-triggered flow | `flows[]` with `trigger` | "when event X → do Y": a flow whose `trigger` is `{"event":"X"}` (optional `condition`) runs by itself whenever X is published, as the person whose action published X; add `"runAs":"system"` when it must read or write what that person may not. |
     | Function | `functions[]` | A named pure computation: `{"name":"surgeFactor","params":[{"name":"zone","type":"decimal"}],"returns":"decimal","body":"round(min(zone * 3, 3), 2)"}`, then call `surgeFactor(x)` in any expression (a pack's: `pack::name`). The body reads only its parameters. |
     | Query / Panel | `queries[]` / a `kind: "custom"` entry of `screens[]` with a `panel` block | A named filtered list; a hand-designed screen. A query with no required parameter already appears as a ready list on its concept's screen. Server logic for a panel button is a flow (`"expose":"ui"`). |
 - level: 2

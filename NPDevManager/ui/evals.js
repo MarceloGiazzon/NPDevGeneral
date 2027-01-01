@@ -26,7 +26,7 @@ const evalsState = {
 function eEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function eDur(ms) {
@@ -118,7 +118,7 @@ function renderTable() {
 
 function renderRunSelectors() {
   const options = evalsState.runs
-    .map((r) => `<option value="${eEsc(r.runId)}">${eEsc(r.runId)}${r.stillRunning ? " (running…)" : ""} — ${r.passed}/${r.scenarioCount} passed</option>`)
+    .map((r) => `<option value="${eEsc(r.runId)}">${eEsc(r.runId)}${r.stillRunning ? " (running…)" : ""} — ${eEsc(r.passed)}/${eEsc(r.scenarioCount)} passed</option>`)
     .join("");
   for (const id of ["evals-run-picker", "evals-compare-a", "evals-compare-b"]) {
     const sel = document.getElementById(id);

@@ -174,7 +174,7 @@ function renderCheckRows(container, checks) {
 function escapeHtml(text) {
   const div = document.createElement("div");
   div.textContent = text == null ? "" : String(text);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 // M15: which app's database Ready reports on. Populated from the Manager's own app list; hidden
@@ -550,9 +550,9 @@ async function refreshTagList(forceRefresh) {
   picker.innerHTML = `<option>loading&hellip;</option>`;
   try {
     const tags = await invoke("list_tags", { forceRefresh: !!forceRefresh });
-    picker.innerHTML = tags.map((t) => `<option value="${t.name}">${t.name} (${t.committed_at.slice(0, 10)})</option>`).join("");
+    picker.innerHTML = tags.map((t) => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)} (${escapeHtml(t.committed_at.slice(0, 10))})</option>`).join("");
   } catch (err) {
-    picker.innerHTML = `<option>could not load: ${err}</option>`;
+    picker.innerHTML = `<option>could not load: ${escapeHtml(err)}</option>`;
   }
 }
 
@@ -949,17 +949,15 @@ async function refreshAppList() {
     container.innerHTML = `<p class="status-line">no apps yet -- create one below.</p>`;
     return;
   }
-  // escapeHtml leaves quotes as they are; these values go inside attributes.
-  const attr = (text) => escapeHtml(text).replace(/"/g, "&quot;");
   container.innerHTML = apps
     .map((a) => {
-      const which = `data-app-dir="${attr(a.directory)}" data-name="${attr(a.name)}"`;
+      const which = `data-app-dir="${escapeHtml(a.directory)}" data-name="${escapeHtml(a.name)}"`;
       return `
       <div class="app-item">
         <span class="app-item-name"><strong translate="no">${escapeHtml(a.name)}</strong><span class="found" translate="no">${escapeHtml(a.directory)}</span></span>
         <span class="app-item-actions">
-          <button class="primary ws-open" data-ws-open="${attr(a.directory)}" data-name="${attr(a.name)}">Open</button>
-          <button data-open="${attr(a.directory)}">Open folder</button>
+          <button class="primary ws-open" data-ws-open="${escapeHtml(a.directory)}" data-name="${escapeHtml(a.name)}">Open</button>
+          <button data-open="${escapeHtml(a.directory)}">Open folder</button>
           <details class="app-more">
             <summary>More</summary>
             <div class="app-more-menu">

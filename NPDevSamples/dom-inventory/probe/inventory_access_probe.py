@@ -118,7 +118,9 @@ known_gap("the keeper changing the location of a POSTED movement", "keeper", mov
 known_gap("the keeper turning a POSTED receipt into an issue", "keeper", move,
         {"type": "ISSUE", "fromLocationId": a1.get("id")})
 known_gap("the manager editing a POSTED movement", "manager", move, {"quantity": 1})
-known_gap("reversing and rewriting the quantity in one write", "keeper", move, {"status": "REVERSED", "quantity": 1})
+# On the second movement: once accepted it leaves the row REVERSED, a closed record, and the control below would
+# find nothing left to reverse.
+known_gap("reversing and rewriting the quantity in one write", "keeper", second, {"status": "REVERSED", "quantity": 1})
 allowed("the keeper reverses it, with a reason", "keeper", move, {"status": "REVERSED", "reason": "counted twice"})
 known_gap("the keeper changing the quantity of a REVERSED movement", "keeper", move, {"quantity": 5})
 

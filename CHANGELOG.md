@@ -6,6 +6,9 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ### Fixed
 
+- Fixed: a flow started by an event ran with the system's rights, so anyone who could make that event happen got them. It now runs as the person whose action published the event, with the basic role, unless the flow declares `runAs: "system"`. No flow or procedure step reads or writes passwords, reset tokens, two-step secrets or sessions any more. An app built before this needs to be built again.
+- Fixed: rich text saved through the API can no longer run a script in another person's browser: screens rebuild it from a short list of tags (bold, italic, paragraphs, line breaks, lists) and keep nothing else but its text. An app built before this needs to be built again.
+- Fixed: text from the public pack catalog, an AI server's model list or an app folder could run as code inside the Manager window. It is now shown as text, and the window refuses inline script (Manager 0.13.73).
 - Fixed: a save from a screen, a bulk action, a procedure or an import now moves the record's version, so a form opened before it is refused instead of overwriting it in silence.
 - Fixed: a REST update by a person who may not see a field no longer erases it, and its answer no longer shows them a hidden total or calculated value they named in the request.
 - Fixed: a file is downloaded only by someone who reads a record whose file field holds exactly that file. Before, a record of one's own whose file name spelled another file's key was enough.

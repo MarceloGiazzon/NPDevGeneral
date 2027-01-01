@@ -100,7 +100,9 @@ def set_status(mid, status, expect=200):
     if s not in (200, 201, 422):
         s2, r2 = call("keeper", "PUT", f"/api/inventory_stock_movements/{mid}", {"status": status})
         s, r = s2, r2
-    ok = (s in (200, 201)) if expect == 200 else (s == 422)
+    # A transition the lifecycle does not allow is a 422; leaving a final state is refused earlier, as a closed record.
+    closed = s == 403 and isinstance(r, dict) and r.get("code") == "RECORD_CLOSED"
+    ok = (s in (200, 201)) if expect == 200 else (s == 422 or closed)
     check(f"-> {status} ({'allowed' if expect == 200 else 'refused'})", ok, (s, r))
 
 

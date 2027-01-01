@@ -2361,6 +2361,7 @@
         "event": "RateReminderDue"
       },
       "expose": "internal",
+      "runAs": "system",
       "steps": [
         "read Ride $input.rideId as ride",
         {

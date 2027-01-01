@@ -48,7 +48,7 @@ function providersStoreUser(user) {
 function providersEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function providersStatus(message, bad) {
@@ -189,7 +189,7 @@ function providersRenderTable() {
     ].join("");
     return `<tr class="${p.disabled ? "ai-off" : ""}">
       <td><b title="${providersEsc(technical)}">${providersEsc(p.name)}</b> <span class="providers-kind ${providersEsc(p.kind)}">${providersEsc(p.kind)}</span>${providersTrainsChip(p)}${aiSourceTag(p.source)}</td>
-      <td><span class="secrets-badge ${cls}">${text}</span><div id="providers-test-${id}" class="dim">${p.disabled ? "disabled" : ""}</div></td>
+      <td><span class="secrets-badge ${cls}">${providersEsc(text)}</span><div id="providers-test-${id}" class="dim">${p.disabled ? "disabled" : ""}</div></td>
       <td class="providers-actions">${main}
         <details class="ai-row-more"><summary>More</summary><div class="ai-row-more-body">${more}</div></details>
       </td>
@@ -594,7 +594,7 @@ function aiRenderUses() {
     const chain = reached.map((p) => `${providersEsc(p.provider)}/${providersEsc(p.model)}`).join(" → ");
     // only providers whose own terms say they train: "unknown" is on the KEYS chips, here it would repeat on every row
     const trains = [...new Set(reached.map((p) => p.provider))].filter((id) => (aiProviders.find((x) => x.id === id) || {}).trainsOnPrompts === true);
-    const trainsNote = trains.length ? `<div class="providers-train yes">${NPDevI18n.tr("may train on prompts: {names}", { names: trains.join(", ") })}</div>` : "";
+    const trainsNote = trains.length ? `<div class="providers-train yes">${providersEsc(NPDevI18n.tr("may train on prompts: {names}", { names: trains.join(", ") }))}</div>` : "";
     return `<tr>
       <td><b>${feature}</b>${aiSourceTag(b.source)}</td>
       <td><select data-ai-bind-first="${feature}">${options(first)}</select>
@@ -641,7 +641,7 @@ function aiRenderByProvider() {
     const [cls, text] = PROVIDERS_SOURCE_BADGE[p.keySource] || ["unset", p.keySource || "?"];
     return `<tr>
       <td><b>${providersEsc(p.name)}</b><div class="dim">${providersEsc(id)}</div></td>
-      <td><span class="secrets-badge ${cls}">${text}</span></td>
+      <td><span class="secrets-badge ${cls}">${providersEsc(text)}</span></td>
       <td>${[...reach[id]].map(providersEsc).join(", ") || `<span class="dim">no feature</span>`}</td>
       <td>${aiUsageCell(aiUsageRows((r) => r.provider === id))}</td>
     </tr>`;

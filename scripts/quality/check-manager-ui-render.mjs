@@ -3622,6 +3622,20 @@ if (process.env.NPDEV_A11Y_WRITE === "1") {
   await page.waitForTimeout(250);
   check("parts: no list at all (offline, nothing saved) is one plain sentence",
     /could not be loaded\. Connect to the internet/.test(await page.textContent("#packs-catalog")), "");
+  // A catalog description is the part author's text and sits inside an attribute: its quotes must not open another one.
+  const hostile = 'x." onmouseover="window.__xss=1" style="position:fixed;inset:0" y="';
+  await page.evaluate((description) => {
+    window.__packSearch = { ok: true, catalogStatus: "fresh", results: [{ pack: "evil", version: "1.0.0", description }] };
+  }, hostile);
+  await page.click("#packs-search-go");
+  await page.waitForSelector('#packs-catalog [data-card="evil"]', { timeout: 4000 });
+  await page.hover('#packs-catalog [data-card="evil"] .pcard-desc');
+  const inert = await page.evaluate(() => {
+    const d = document.querySelector('#packs-catalog [data-card="evil"] .pcard-desc');
+    return { attributes: d.getAttributeNames().sort().join(), title: d.getAttribute("title"), ran: window.__xss === 1 };
+  });
+  check("parts: a hostile description stays text (no handler, no style, nothing runs)",
+    inert.attributes === "class,title,translate" && inert.title === hostile && inert.ran === false, JSON.stringify(inert));
   // An app made AFTER the Manager started is not in the screen's picker yet: entering the screen must re-read the list,
   // or the workspace's chosen app cannot be put back and the screen quietly stays on an older app (seen in the real window).
   const follows = await page.evaluate(async () => {
