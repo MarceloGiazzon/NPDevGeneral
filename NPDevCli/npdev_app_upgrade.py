@@ -237,11 +237,15 @@ def _put_back_previous_version(cli, app: "_App") -> dict | None:
 
 
 def _kill_on_close_job():
-    """Windows: put this process in a job object, so that what it starts from here on dies when it dies, however
-    that happens. Returns the function that lifts this once the run is over (the app it booted keeps running).
-    Best effort; a no-op on other systems."""
+    """Windows: put every program this process starts from here on in a job object, so that it dies when this process
+    dies, however that happens. Returns the function that lifts this once the run is over (the app it booted keeps
+    running). Best effort; a no-op on other systems.
+
+    This process itself stays out of the job. The `py` launcher, which npdev.bat uses, holds it in a job of its own
+    that kills what is left in it when the command ends; children normally leave that job, but a child of a process
+    that is also in a second job stays in both, and the upgraded app died with the command."""
     if os.name != "nt":
-        return lambda: None
+        return lambda finished: None
     import ctypes
     from ctypes import wintypes
 
@@ -261,7 +265,6 @@ def _kill_on_close_job():
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
 
     job = kernel32.CreateJobObjectW(None, None)  # not inheritable: only this process holds it open
     info = _Extended()
@@ -271,10 +274,23 @@ def _kill_on_close_job():
         return bool(kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)))
 
     kill_on_close, breakaway_ok = 0x2000, 0x800  # breakaway: a program that asks to leave the job still starts
-    if not (job and limit(kill_on_close | breakaway_ok)
-            and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
-        return lambda: None
-    return lambda: limit(breakaway_ok)
+    if not (job and limit(kill_on_close | breakaway_ok)):
+        return lambda finished: None
+    plain = subprocess.Popen
+
+    class _InJob(plain):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            kernel32.AssignProcessToJobObject(job, int(self._handle))
+
+    subprocess.Popen = _InJob  # subprocess.run uses it too
+
+    def lift(finished: bool) -> None:
+        subprocess.Popen = plain
+        if finished:
+            limit(breakaway_ok)
+
+    return lift
 
 
 def _exit_on_signal(signum, _frame) -> None:
@@ -287,7 +303,8 @@ def _children_stop_with_us():
     exception, which already stops the tree; a killed process or a closed window is covered on Windows by a job
     object; a closed terminal elsewhere by turning SIGHUP / SIGTERM into that exception. Only what this process
     started is ever touched."""
-    release = _kill_on_close_job()
+    lift = _kill_on_close_job()
+    finished = False
     previous = {}
     if os.name != "nt":
         for sig in (signal.SIGHUP, signal.SIGTERM):
@@ -295,8 +312,9 @@ def _children_stop_with_us():
                 previous[sig] = signal.signal(sig, _exit_on_signal)
     try:
         yield
-        release()  # not reached when interrupted: what still runs then dies with this process
+        finished = True  # not reached when interrupted: what still runs then dies with this process
     finally:
+        lift(finished)
         for sig, handler in previous.items():
             signal.signal(sig, handler)
 

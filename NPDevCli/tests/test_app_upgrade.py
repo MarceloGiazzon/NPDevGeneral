@@ -153,7 +153,7 @@ class UpgradeAppTest(unittest.TestCase):
 
         patches = [
             # The test runner itself must not be put into a job object; InterruptedProcessTest covers the real one.
-            mock.patch.object(npdev_app_upgrade, "_kill_on_close_job", return_value=lambda: None),
+            mock.patch.object(npdev_app_upgrade, "_kill_on_close_job", return_value=lambda finished: None),
             mock.patch.object(npdev_cli.npdev_monitor, "probe_app",
                               side_effect=lambda *a, **k: app.record(listening=self.listening)),
             mock.patch.object(npdev_cli, "_is_port_in_use", side_effect=lambda port: self.listening),
@@ -749,9 +749,9 @@ with npdev_app_upgrade._children_stop_with_us():
             f'@"{sys.executable}" "{self.dir / "worker.py"}" "{self.worker_pid}"\n', encoding="utf-8")
         (self.dir / "middle.py").write_text(self.MIDDLE, encoding="utf-8")
 
-    def _start(self, mode: str) -> tuple[subprocess.Popen, int]:
+    def _start(self, mode: str, python=(sys.executable,)) -> tuple[subprocess.Popen, int]:
         middle = subprocess.Popen(
-            [sys.executable, "-B", str(self.dir / "middle.py"), str(CLI_DIR), str(self.dir / "build.bat"),
+            [*python, "-B", str(self.dir / "middle.py"), str(CLI_DIR), str(self.dir / "build.bat"),
              str(self.worker_pid), mode], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(npdev_jobs.kill_tree, middle.pid)
         self._until(self.worker_pid.is_file, "the worker did not start")
@@ -786,6 +786,19 @@ with npdev_app_upgrade._children_stop_with_us():
         self.assertEqual(middle.wait(30), 0)
         time.sleep(1)
         self.assertTrue(npdev_jobs.pid_alive(worker), "the booted app must outlive the command")
+
+    @unittest.skipUnless(shutil.which("py"), "needs the py launcher, which npdev.bat prefers")
+    def test_the_same_holds_through_the_py_launcher(self):
+        middle, worker = self._start("finish", python=("py", "-3"))
+        self.assertEqual(middle.wait(30), 0)
+        time.sleep(1)
+        self.assertTrue(npdev_jobs.pid_alive(worker), "the booted app died with the py launcher's own job")
+        npdev_jobs.kill_tree(worker)
+        self.worker_pid.unlink()
+        middle, worker = self._start("wait", python=("py", "-3"))
+        middle.kill()
+        middle.wait(30)
+        self._until(lambda: not npdev_jobs.pid_alive(worker), "the build survived the killed upgrade")
 
 
 class UpgradeFindsTheModelTest(unittest.TestCase):
