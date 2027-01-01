@@ -570,7 +570,8 @@ class HostDownTest(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertEqual(npdev_host.read_state(self.app_dir)["pid"], 4321)
-        for needed in ("NOT be stopped", "https://x.example.test", "4321", "Stop-App", "npdev host down"):
+        stop_script = "Stop-App" if os.name == "nt" else "stop-app.sh"
+        for needed in ("NOT be stopped", "https://x.example.test", "4321", stop_script, "npdev host down"):
             self.assertIn(needed, err)
         result = json.loads(out_json)
         self.assertEqual((code_json, result["ok"], result["pid"]), (1, False, 4321))
