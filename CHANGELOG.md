@@ -4,6 +4,22 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed: `npdev host down` no longer says it stopped when the tunnel would not stop: it keeps the link and the process number, says how to close it and exits with an error. A process that is not the tunnel is never ended.
+- Fixed: saving and password sign-in work through the link of `npdev host share` without a restart. An app built before this needs to be built again.
+- Fixed: the health page of an app answers only the status, so a shared link no longer shows the app folder's path. Component details are no longer served over HTTP on any profile. An app built before this needs to be built again.
+- A `pack.json` checked alone gets the same `LINT_*` findings as a model, online and on a computer.
+- A message about a `pack.json` keeps the quoted text when that text holds " - ".
+- An error found after the schema step (an unknown reference, say) about an element of a pack, a module or a fragment ends with the file that wrote it.
+- The connector answers 400 to an `MCP-Protocol-Version` header that it does not support, as the MCP specification says.
+- Fixed: a create that leaves an owner field blank is the caller's on every write path (flow, screen, import, aggregate commit), as on the REST create, which now also accepts an empty text there.
+- Fixed: a write rule judges the value that will be stored. An empty text on a field with a default can no longer pass a rule that forbids the default where the default is what gets stored. A screen's update, which stores the field empty, is judged on the empty value. An empty text already stored stays empty and refuses nothing. An app built before this needs to be built again.
+- Fixed: an update that leaves out a field with a fixed default keeps the stored value instead of putting the default over it.
+- Fixed: a data import shows that it ended (`SUCCEEDED`, `FAILED` or `CANCELLED`) only after its rejected-rows file is complete and its upload is removed.
+- Changed: `LINT_OWNER_WRITE_NO_BLANK` is a warning, and is quiet for an owner field that its default fills and for assignees beside such a field.
+- Fixed: after an interrupted `npdev upgrade --app`, an app rebuilt by the AppGen build scripts is kept instead of being replaced by the old version.
+
 ## [beta1.25] - 2026-12-31
 
 Two fixes that protect data, and the model validator without Java. After a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back: if you use "Anonymise personal data", update NPDev, then regenerate, rebuild and redeploy the application. And building an app again deleted its database dumps in `backups/` and its `.env` files: update NPDev before you build an app again.

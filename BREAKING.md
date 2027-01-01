@@ -6,6 +6,18 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2026-12-31 - an app's health page answers only the status
+
+`management.endpoint.health.show-details` is `when-authorized` on every profile (before: `always` outside `prod`), so `/actuator/health` no longer serves component details to anyone. Build the app again.
+
+## 2026-12-31 - `access.write` judges the value a write will store
+
+A blank owner with `defaultExpression "$user.id"` is now accepted on every write path. A create is judged with the concept's defaults in place, and a REST create reads `""` on a field with a default as not sent and stores the default.
+
+An update that sends a field with a fixed `default` empty over a stored value stores the default and is judged with it, so a rule that passed only because the field was blank (`kind != 'normal'` with `default: "normal"`) now refuses. This is so for panel actions, procedures, flows, imports and aggregate commits. The REST update of the generated screens stores the field empty and is judged on the empty value.
+
+An update that leaves such a field out now keeps the stored value (before, the default replaced it). An empty text that is already stored stays empty: no default goes over it, so it refuses nothing. A stored `null` that a panel action, procedure or flow sends back also stays (a `parentField` default may still fill it); the generated REST update still fills a stored `null` with the default and is judged with it. Build the app again.
+
 ## 2026-12-31 - helpdesk pack 4.0.0: a requester's create may arrive without the login
 
 `Ticket.access.write` gained `|| $user.roles.contains(role('requester')) && requesterId == null`, so a flow, a screen's save or an import that leaves `requesterId` blank is no longer refused. A requester who is also granted update or delete on `Ticket` could change a row that has no `requesterId` if they know its id. A model that requires `helpdesk` at `^3` needs `^4`.

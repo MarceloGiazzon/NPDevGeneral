@@ -1,5 +1,5 @@
 id: REG-407
-title: "`npdev host share`: link now reaches the app; saving through it still needs a restart by hand"
+title: "`npdev host share`: saving through the link works with no restart; one run from another network is left"
 type: BUG
 severity: MEDIUM
 status: PARTIAL
@@ -9,12 +9,12 @@ source: review of the online tools, 2026-12-31.
 surface: npdev-cli
 actor: ai
 detail: |
-  Fixed 2026-12-31: share pointed the tunnel at port 443, where nothing starts a Caddy (502 reproduced with a local
-  stand-in tunnel). It now points at the app's own port, and uses the shared ingress only when that answers on 443
-  and serves the app. Proven on a real generated app with the stand-in; no public tunnel was opened.
-  Left:
-  (1) An app started by Start-App.ps1 (dev profile) answers 403 "Invalid CORS request" to every save through an
-  https tunnel unless SERVER_FORWARD_HEADERS_STRATEGY=framework. share detects it and prints the restart commands,
-  and the guides set it; the app or its start script should do it without being told (the Manager cannot set it).
-  (2) One real run from another network (needs the owner's yes: it puts this computer on the internet).
+  Fixed 2026-12-31: share pointed the tunnel at port 443, where nothing starts a Caddy. It now points at the app's own
+  port, and uses the shared ingress only when that answers on 443 and serves the app.
+  Fixed 2026-12-31: an app on the dev profile answered 403 "Invalid CORS request" to saves through the link.
+  LocalTunnelSchemeFilter (dev only) believes X-Forwarded-Proto: https from this computer and changes only the scheme.
+  The framework forwarded-headers strategy was not used: it trusts host, path and address from any caller.
+  `host down` now keeps the record when the tunnel cannot be stopped. Proven on a real generated app with a local
+  stand-in; no public tunnel was opened. Apps built before need a rebuild (share says so).
+  Left: one real run from another network (needs the owner's yes: it puts this computer on the internet).
   Done when: a guide run from another network opens the app and saves a record.
