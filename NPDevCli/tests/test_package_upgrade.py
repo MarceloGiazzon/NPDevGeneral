@@ -28,6 +28,8 @@ import argparse
 import hashlib
 import io
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -38,8 +40,11 @@ from unittest import mock
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import npdev_app_upgrade  # noqa: E402
 import npdev_cli  # noqa: E402
 import npdev_monitor  # noqa: E402
+
+CLI_DIR = Path(__file__).resolve().parent.parent
 
 
 def _build_app(root: Path, *, jar_name: str = "FinalExec-1.0.0.jar", jar_content: bytes = b"jar-bytes-v1",
@@ -229,7 +234,11 @@ class RunUpgradeUnitTest(unittest.TestCase):
             site_plan["password"] = "THE-REAL-SITE-PASSWORD"
             plan_path.write_text(json.dumps(site_plan), encoding="utf-8")
 
-            before = npdev_cli._hash_tree(target / "data")
+            def data_in_use() -> dict:  # the upgrade adds its copy under data/backups/, and nothing else
+                return {name: digest for name, digest in npdev_cli._hash_tree(target / "data").items()
+                        if not name.startswith("backups/")}
+
+            before = data_in_use()
             before_logs = npdev_cli._hash_tree(target / "logs")
             before_secrets = npdev_cli._hash_tree(target / "secrets")
             self.assertTrue(before)  # sanity: there really is something to lose
@@ -242,7 +251,7 @@ class RunUpgradeUnitTest(unittest.TestCase):
             self.assertEqual(0, code, out.getvalue())
             self.assertFalse(report["freshInstall"])
             self.assertTrue(report["dataPreserved"], report)
-            self.assertEqual(before, npdev_cli._hash_tree(target / "data"))
+            self.assertEqual(before, data_in_use())
             self.assertEqual(before_logs, npdev_cli._hash_tree(target / "logs"))
             self.assertEqual(before_secrets, npdev_cli._hash_tree(target / "secrets"))
 
@@ -369,6 +378,316 @@ class RunUpgradeUnitTest(unittest.TestCase):
             with self.assertRaises(npdev_cli.CliError):
                 npdev_cli.run_upgrade(argparse.Namespace(package=str(not_a_package),
                                                           target=str(Path(tmp) / "t"), force=False))
+
+
+# A process that dies in the middle of the swap: the jar and npdev-generated/ are new, _ops/ is not yet.
+_KILLED_MID_SWAP = """
+import argparse, os, sys
+sys.path.insert(0, sys.argv[1])
+import npdev_cli
+npdev_cli._copy_ops_tree = lambda *ignored: os._exit(9)
+npdev_cli.run_upgrade(argparse.Namespace(package=sys.argv[2], target=sys.argv[3], force=False))
+"""
+
+
+class PackageUpgradeKeepsAWayBackTest(unittest.TestCase):
+    """`upgrade --package` on an installed app: a copy of the code and the embedded data first, and a swap that
+    does not finish is undone."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.target = self.tmp / "installed"
+        self._run(self._package("v1"))
+        (self.target / "data" / "app.mv.db").write_bytes(b"CUSTOMERS")
+
+    def _package(self, version: str) -> Path:
+        source = _build_app(self.tmp / f"src-{version}", jar_content=f"jar-{version}".encode())
+        (source / "npdev-generated").mkdir()
+        (source / "npdev-generated" / "model.txt").write_text(version, encoding="utf-8")
+        (source / "_ops" / "Start-App.ps1").write_text(f"# {version}", encoding="utf-8")
+        out = self.tmp / f"package-{version}"
+        with redirect_stdout(io.StringIO()):
+            npdev_cli.run_package(argparse.Namespace(app=str(source), out=str(out), zip=False, force=False))
+        return out
+
+    def _run(self, package: Path, *, force: bool = False, **extra) -> dict:
+        args = argparse.Namespace(package=str(package), target=str(self.target), force=force, **extra)
+        with redirect_stdout(io.StringIO()) as out:
+            code = npdev_cli.run_upgrade(args)
+        self.assertEqual(0, code, out.getvalue())
+        return json.loads(out.getvalue())
+
+    def _kill_during_upgrade(self, package: Path) -> None:
+        script = self.tmp / "killed.py"
+        script.write_text(_KILLED_MID_SWAP, encoding="utf-8")
+        done = subprocess.run([sys.executable, "-B", str(script), str(CLI_DIR), str(package), str(self.target)],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(9, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(("jar-v2", "v2", "# v1"), self._installed())  # half of each
+
+    @staticmethod
+    def _version(root: Path) -> tuple[str, str, str]:
+        jar = next((root / "build" / "libs").glob("FinalExec-*.jar"))
+        return (jar.read_text(encoding="utf-8"),
+                (root / "npdev-generated" / "model.txt").read_text(encoding="utf-8"),
+                (root / "_ops" / "Start-App.ps1").read_text(encoding="utf-8"))
+
+    def _installed(self) -> tuple[str, str, str]:
+        return self._version(self.target)
+
+    def _data(self) -> bytes:
+        return (self.target / "data" / "app.mv.db").read_bytes()
+
+    def _backups(self) -> list[Path]:
+        return sorted((self.target / "data" / "backups").glob("pre-upgrade-*"))
+
+    @staticmethod
+    def _codes(report: dict) -> list[str]:
+        return [d["code"] for d in report["diagnostics"]]
+
+    def _set_engine(self, engine: str) -> None:
+        path = self.target / "_ops" / "resolved-db-plan.json"
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        plan["engine"] = engine
+        path.write_text(json.dumps(plan), encoding="utf-8")
+
+    def _backup_script(self) -> None:
+        (self.target / "deploy").mkdir()
+        (self.target / "deploy" / "backup.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def test_the_version_and_the_data_from_before_are_kept(self):
+        report = self._run(self._package("v2"))
+        self.assertEqual(("jar-v2", "v2", "# v2"), self._installed())
+        backup = Path(report["backupDir"])
+        self.assertEqual([backup], self._backups())
+        self.assertEqual(b"jar-v1", (backup / "code" / "FinalExec-1.0.0.jar").read_bytes())
+        self.assertEqual("v1", (backup / "code" / "npdev-generated" / "model.txt").read_text(encoding="utf-8"))
+        self.assertEqual("# v1", (backup / "code" / "_ops" / "Start-App.ps1").read_text(encoding="utf-8"))
+        self.assertEqual(b"CUSTOMERS", (backup / "data" / "app.mv.db").read_bytes())
+        self.assertEqual(["PREVIOUS_VERSION_KEPT"], self._codes(report))
+        self.assertTrue(report["dataPreserved"])
+
+    def test_a_new_install_and_a_check_make_no_copy(self):
+        package = self._package("v2")
+        self.assertIsNone(self._run(package, check=True)["backupDir"])
+        self.assertEqual([], self._backups())
+        self.target = self.tmp / "second"
+        self.assertIsNone(self._run(package)["backupDir"])
+        self.assertEqual([], self._backups())
+
+    def test_a_swap_that_fails_is_undone(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_cli, "_copy_ops_tree", side_effect=OSError("disk full")), \
+                self.assertRaises(npdev_cli.CliError) as ctx:
+            self._run(package)
+        self.assertIn("was put back", str(ctx.exception))
+        self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+        self.assertEqual(b"CUSTOMERS", self._data())
+
+    def test_a_swap_stopped_with_ctrl_c_is_undone(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_cli, "_copy_ops_tree", side_effect=KeyboardInterrupt), \
+                mock.patch.object(sys, "stderr", io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            self._run(package)
+        self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+
+    def test_the_next_run_puts_back_what_a_killed_upgrade_left(self):
+        package = self._package("v2")
+        self._kill_during_upgrade(package)
+        report = self._run(package)
+        self.assertEqual(["PREVIOUS_VERSION_PUT_BACK", "PREVIOUS_VERSION_KEPT"], self._codes(report))
+        code = Path(report["backupDir"]) / "code"
+        self.assertEqual(b"jar-v1", (code / "FinalExec-1.0.0.jar").read_bytes())  # a way back that works
+        self.assertEqual("v1", (code / "npdev-generated" / "model.txt").read_text(encoding="utf-8"))
+        self.assertEqual(("jar-v2", "v2", "# v2"), self._installed())
+        self.assertEqual(b"CUSTOMERS", self._data())
+
+    def test_an_app_rebuilt_by_a_script_after_a_killed_upgrade_is_kept(self):
+        package = self._package("v2")
+        self._kill_during_upgrade(package)
+        (self.target / "_ops" / "upgrade-build.json").unlink()  # every generate writes _ops/ anew
+        jar = self.target / "build" / "libs" / "FinalExec-1.0.0.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("BOOT-INF/theirs", "theirs")
+        theirs = jar.read_bytes()
+        report = self._run(package)
+        self.assertIn("UNFINISHED_UPGRADE_KEPT", self._codes(report))
+        self.assertEqual(theirs, (Path(report["backupDir"]) / "code" / jar.name).read_bytes())
+
+    def test_a_lost_toolbox_does_not_turn_the_next_run_into_a_new_install(self):
+        plan_path = self.target / "_ops" / "resolved-db-plan.json"
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        plan["password"] = "THIS-INSTALL'S-OWN"
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        package = self._package("v2")
+        self._kill_during_upgrade(package)
+        shutil.rmtree(self.target / "_ops")  # killed while the previous _ops/ was being put back
+        report = self._run(package)
+        self.assertFalse(report["freshInstall"], report)
+        self.assertEqual("THIS-INSTALL'S-OWN", json.loads(plan_path.read_text(encoding="utf-8"))["password"])
+
+    def test_nothing_is_put_back_under_a_running_app(self):
+        package = self._package("v2")
+        self._kill_during_upgrade(package)
+        record = {"isAppRoot": True, "finalAppRoot": str(self.target), "opsDir": str(self.target / "_ops"),
+                  "engine": "H2Local", "listening": True, "pid": 12345, "port": 8317}
+        with mock.patch.object(npdev_cli.npdev_monitor, "probe_app", return_value=record):
+            report = self._run(package, force=True)
+        self.assertEqual(["PREVIOUS_VERSION_KEPT", "DATA_COPIED_WHILE_RUNNING"], self._codes(report))
+
+    def test_an_undo_that_fails_too_says_where_the_copy_is(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_cli, "_copy_ops_tree", side_effect=OSError("disk full")), \
+                mock.patch.object(npdev_app_upgrade, "restore", side_effect=PermissionError("jar in use")), \
+                self.assertRaises(npdev_cli.CliError) as ctx:
+            self._run(package)
+        self.assertIn(str(self._backups()[0] / "code"), str(ctx.exception))
+        report = self._run(package)
+        self.assertIn("PREVIOUS_VERSION_PUT_BACK", self._codes(report))
+        self.assertEqual(b"jar-v1", (Path(report["backupDir"]) / "code" / "FinalExec-1.0.0.jar").read_bytes())
+
+    def test_a_copy_that_cannot_be_made_refuses_and_changes_nothing(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_app_upgrade, "backup_embedded_data", side_effect=OSError("no space")), \
+                self.assertRaises(npdev_cli.CliError) as ctx:
+            self._run(package)
+        self.assertIn("nothing was changed", str(ctx.exception))
+        self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+        self.assertEqual([], self._backups())
+
+    def test_a_failed_database_dump_refuses_unless_the_person_made_one(self):
+        self._set_engine("Postgres")
+        self._backup_script()
+        package = self._package("v2")
+        failed = mock.Mock(returncode=1, stdout="", stderr="the database is down")
+        with mock.patch.object(npdev_app_upgrade, "backup_server_data", return_value=failed) as dump:
+            with self.assertRaises(npdev_cli.CliError) as ctx:
+                self._run(package)
+            self.assertIn("--skip-db-backup", str(ctx.exception))
+            self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+            self.assertEqual([], self._backups())
+            dump.reset_mock()
+            self.assertIn("DB_NOT_BACKED_UP", self._codes(self._run(package, skip_db_backup=True)))
+            dump.assert_not_called()
+
+    def test_a_database_dump_is_kept_with_the_copy_or_its_absence_is_said(self):
+        self._set_engine("Postgres")
+        self.assertIn("DB_NOT_BACKED_UP", self._codes(self._run(self._package("v2"))))
+        self._backup_script()
+        (self.target / "dump.sql").write_text("-- rows", encoding="utf-8")
+        made = mock.Mock(returncode=0, stdout="Done: dump.sql\n", stderr="")
+        with mock.patch.object(npdev_app_upgrade, "backup_server_data", return_value=made):
+            report = self._run(self._package("v3"))
+        self.assertIn("DB_BACKED_UP", self._codes(report))
+        self.assertEqual("-- rows", (Path(report["backupDir"]) / "db-dump" / "dump.sql").read_text(encoding="utf-8"))
+
+    def test_a_second_upgrade_at_the_same_time_is_refused(self):
+        package = self._package("v2")
+        with npdev_app_upgrade._one_upgrade_at_a_time(npdev_cli, self.target):
+            with self.assertRaises(npdev_cli.CliError) as ctx:
+                self._run(package)
+        self.assertIn("another upgrade", str(ctx.exception))
+        self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+        self.assertEqual([], self._backups())
+        self._run(package)  # free again once the first one ends
+
+    def test_every_jar_the_swap_removes_is_kept(self):
+        (self.target / "build" / "libs" / "FinalExec-0.9.0.jar").write_bytes(b"jar-before-that")
+        code = Path(self._run(self._package("v2"))["backupDir"]) / "code"
+        self.assertEqual(b"jar-before-that", (code / "FinalExec-0.9.0.jar").read_bytes())
+        self.assertEqual(b"jar-v1", (code / "FinalExec-1.0.0.jar").read_bytes())
+
+    def test_an_undo_on_a_full_disk_never_leaves_the_app_without_a_jar(self):
+        backup = Path(self._run(self._package("v2"))["backupDir"])
+        with mock.patch.object(npdev_app_upgrade.shutil, "copy2", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            npdev_app_upgrade.restore(self.target, backup, embedded=False)
+        self.assertEqual(b"jar-v2", (self.target / "build" / "libs" / "FinalExec-1.0.0.jar").read_bytes())
+
+    def test_restoring_data_never_deletes_the_copy_it_restores_from(self):
+        backup = self.target / "data" / "backups" / "pre-upgrade-20260101T000000Z"
+        (backup / "data").mkdir(parents=True)
+        (backup / "code").mkdir()
+        (backup / "data" / "kept.txt").write_text("from before", encoding="utf-8")
+        npdev_app_upgrade.restore(self.target, backup, embedded=True, data_root=self.target)
+        self.assertTrue((backup / "data" / "kept.txt").is_file())
+
+    def test_scripts_kept_beside_the_app_are_copied_and_put_back(self):
+        old_layout = self.tmp / "old-layout"
+        shutil.move(str(self.target), str(old_layout / "App"))
+        shutil.move(str(old_layout / "App" / "_ops"), str(old_layout / "_ops"))
+        plan_path = old_layout / "_ops" / "resolved-db-plan.json"
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        plan["finalAppPath"] = "App"
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        self.target = old_layout
+        script = old_layout / "_ops" / "Start-App.ps1"
+        package = self._package("v2")
+
+        real_copy = npdev_cli._copy_ops_tree
+
+        def scripts_then_full_disk(source, dest):
+            real_copy(source, dest)
+            raise OSError("disk full")
+
+        with mock.patch.object(npdev_cli, "_copy_ops_tree", side_effect=scripts_then_full_disk), \
+                self.assertRaises(npdev_cli.CliError):
+            self._run(package)
+        self.assertEqual("# v1", script.read_text(encoding="utf-8"))
+        backup = Path(self._run(package)["backupDir"])
+        self.assertEqual("# v2", script.read_text(encoding="utf-8"))
+        self.assertEqual("# v1", (backup / "code" / "_ops-beside-the-app" / "Start-App.ps1").read_text(encoding="utf-8"))
+
+    def test_a_toolbox_that_cannot_be_put_back_stops_the_run(self):
+        package = self._package("v2")
+        self._kill_during_upgrade(package)
+        shutil.rmtree(self.target / "_ops")
+        with mock.patch.object(npdev_app_upgrade.shutil, "copytree", side_effect=OSError("disk full")), \
+                self.assertRaises(npdev_cli.CliError) as ctx:
+            self._run(package)
+        self.assertIn("could not be put back", str(ctx.exception))
+        self.assertFalse((self.target / "_ops").exists())  # not installed over as if it were new
+
+    def test_a_start_that_cannot_be_written_down_changes_nothing(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_app_upgrade, "_write_state", return_value=False), \
+                self.assertRaises(npdev_cli.CliError) as ctx:
+            self._run(package)
+        self.assertIn("nothing was changed", str(ctx.exception))
+        self.assertEqual(("jar-v1", "v1", "# v1"), self._installed())
+        self.assertEqual([], self._backups())
+
+    def test_an_end_that_cannot_be_written_down_is_said(self):
+        package = self._package("v2")
+        with mock.patch.object(npdev_app_upgrade, "_write_state", side_effect=[True, False]):
+            self.assertIn("NOT_MARKED_DONE", self._codes(self._run(package)))
+
+    def test_an_app_that_does_not_say_its_engine_still_gets_its_data_copied(self):
+        self._set_engine("")
+        backup = Path(self._run(self._package("v2"))["backupDir"])
+        self.assertEqual(b"CUSTOMERS", (backup / "data" / "app.mv.db").read_bytes())
+
+    def test_a_package_never_replaces_the_installs_upgrade_history(self):
+        source = self.tmp / "src-v2"
+        package = self._package("v2")
+        (source / "_ops" / npdev_cli.UPGRADE_HISTORY_NAME).write_text('{"entries": []}', encoding="utf-8")
+        shutil.rmtree(package)
+        with redirect_stdout(io.StringIO()):
+            npdev_cli.run_package(argparse.Namespace(app=str(source), out=str(package), zip=False, force=False))
+        self._run(package)
+        self._run(package)
+        history = json.loads((self.target / "_ops" / npdev_cli.UPGRADE_HISTORY_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(3, len(history["entries"]))  # the install and the two upgrades
+
+    def test_the_mark_of_one_install_never_travels_in_a_package(self):
+        self._run(self._package("v2"))
+        self.assertTrue((self.target / "_ops" / "upgrade-build.json").is_file())
+        out = self.tmp / "from-installed"
+        with redirect_stdout(io.StringIO()):
+            npdev_cli.run_package(argparse.Namespace(app=str(self.target), out=str(out), zip=False, force=False))
+        self.assertFalse((out / "app" / "_ops" / "upgrade-build.json").exists())
 
 
 if __name__ == "__main__":

@@ -99,6 +99,24 @@ def pid_alive(pid: int | None) -> bool:
         return True
 
 
+def dies_with_parent() -> dict:
+    """subprocess keywords that make Linux stop the child when this process is killed outright: SIGKILL runs no code
+    of ours, so nothing else can. Only for a command this process waits for, never for the app it boots. It reaches
+    the child itself and what that child turns into by `exec` (`gradlew` into Java). Empty elsewhere."""
+    if not sys.platform.startswith("linux"):
+        return {}
+    import ctypes
+    prctl = ctypes.CDLL(None).prctl
+    parent = os.getpid()
+
+    def arm() -> None:
+        prctl(1, signal.SIGKILL)  # 1 = PR_SET_PDEATHSIG
+        if os.getppid() != parent:  # killed between the fork and this line
+            os._exit(1)
+
+    return {"preexec_fn": arm}
+
+
 def kill_tree(pid: int) -> bool:
     """Stop a process and everything it started. Windows: taskkill /T /F. Unix: the process group."""
     if not pid_alive(pid):

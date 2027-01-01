@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import filecmp
 import json
 import os
@@ -41,6 +42,7 @@ import time
 import zipfile
 from pathlib import Path
 
+import npdev_jobs
 import npdev_monitor
 
 PHASES = ("PREFLIGHT", "BACKUP", "VALIDATE", "BUILD", "IMPACT", "BOOT", "READY", "ROLLBACK")
@@ -52,6 +54,7 @@ ROLLBACK_FAILED = "ROLLBACK_FAILED"
 WOULD_UPGRADE = "WOULD_UPGRADE"  # --check only
 
 _CODE_ITEMS = ("npdev-generated", "_ops", "deploy")
+_OPS_BESIDE = "_ops-beside-the-app"  # old layout only: the scripts folder next to the app, not inside it
 
 # How far an upgrade got, written into its own backup folder: BUILD (the app is being regenerated, the data is
 # untouched), BOOT (the new version may have migrated the data), RESTORE (files and data are being put back), DONE.
@@ -76,8 +79,10 @@ def backup_dir_for(app_root: Path) -> Path:
 def backup_code(app_root: Path, dest: Path, find_jar) -> Path | None:
     jar = find_jar(app_root)
     (dest / "code").mkdir(parents=True, exist_ok=True)
-    if jar is not None:
-        shutil.copy2(jar, dest / "code" / jar.name)
+    # Every jar a swap or a rollback removes, not only the one found; the one in build/libs wins a shared name.
+    others = [p for p in (app_root / "build" / "libs").glob("FinalExec-*.jar") if not p.name.endswith("-plain.jar")]
+    for each in ([] if jar is None else [jar]) + others:
+        shutil.copy2(each, dest / "code" / each.name)
     for name in _CODE_ITEMS:
         source = app_root / name
         if source.is_dir():
@@ -123,16 +128,27 @@ def restore(app_root: Path, dest: Path, embedded: bool, data_root: Path | None =
     if embedded and (dest / "data").is_dir():
         if data_root.is_dir():
             for child in data_root.iterdir():
-                if child.name != "backups":
+                # never the folder that holds the copy being restored (a data root set by hand above data/)
+                if child.name != "backups" and not dest.resolve().is_relative_to(child.resolve()):
                     shutil.rmtree(child) if child.is_dir() else child.unlink()
         shutil.copytree(dest / "data", data_root, dirs_exist_ok=True)
+    # The old jar is whole and in place before any other one goes: a full disk never leaves the app without a jar.
     libs = app_root / "build" / "libs"
+    kept = list((dest / "code").glob("FinalExec-*.jar"))
+    for jar in kept:
+        libs.mkdir(parents=True, exist_ok=True)
+        target = libs / jar.name
+        if target.is_file() and filecmp.cmp(jar, target, shallow=False):
+            continue
+        part = libs / (jar.name + ".part")
+        shutil.copy2(jar, part)
+        os.replace(part, target)
     if libs.is_dir():
         for stale in libs.glob("FinalExec-*.jar"):
-            stale.unlink()
-    for jar in (dest / "code").glob("FinalExec-*.jar"):
-        libs.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(jar, libs / jar.name)
+            if stale.name not in {jar.name for jar in kept}:
+                stale.unlink()
+    if (dest / "code" / _OPS_BESIDE).is_dir():  # over what is there: the swap only added and replaced files in it
+        shutil.copytree(dest / "code" / _OPS_BESIDE, app_root.parent / "_ops", dirs_exist_ok=True)
     for name in _CODE_ITEMS:
         if (dest / "code" / name).is_dir():
             shutil.rmtree(app_root / name, ignore_errors=True)
@@ -142,17 +158,59 @@ def restore(app_root: Path, dest: Path, embedded: bool, data_root: Path | None =
 # --------------------------------------------------------------------------------------------
 # An upgrade that did not finish
 # --------------------------------------------------------------------------------------------
-def _write_state(dest: Path, phase: str, until: float = 0.0, marks_build: bool = False) -> None:
-    """Whole or not at all, and best effort: it must never be the reason an upgrade or a rollback fails.
-    `marks_build` says this upgrade leaves _BUILD_MARK where it generates; later writes keep saying so."""
+def _write_state(dest: Path, phase: str, until: float = 0.0, marks_build: bool = False) -> bool:
+    """Whole or not at all, and never raises: it must not be the reason an upgrade or a rollback fails. False when
+    it could not be written. `marks_build` says this upgrade leaves _BUILD_MARK where it generates; later writes
+    keep saying so."""
+    for attempt in range(5):  # Windows: a virus scanner may hold the file for a moment
+        try:
+            before = npdev_monitor._read_json(dest / _STATE_FILE) or {}
+            state = {"schemaVersion": "npdev-upgrade-state.v1", "phase": phase, "until": until}
+            if marks_build or before.get("marksBuild"):
+                state["marksBuild"] = True
+            part = dest / (_STATE_FILE + ".part")
+            part.write_text(json.dumps(state) + "\n", encoding="utf-8")
+            os.replace(part, dest / _STATE_FILE)
+            return True
+        except OSError:
+            time.sleep(0.1 * attempt)
+    return False
+
+
+@contextlib.contextmanager
+def _one_upgrade_at_a_time(cli, app_root: Path):
+    """Two upgrades of one app at once would each take the other's half-done work for an interrupted one and put
+    "the version from before" back under it. The operating system drops the lock with the process, so a killed
+    upgrade leaves none behind."""
+    path = app_root / "data" / "backups" / ".upgrade.lock"  # every generate and upgrade leaves backups/ alone
+    handle = None
     with contextlib.suppress(OSError):
-        before = npdev_monitor._read_json(dest / _STATE_FILE) or {}
-        state = {"schemaVersion": "npdev-upgrade-state.v1", "phase": phase, "until": until}
-        if marks_build or before.get("marksBuild"):
-            state["marksBuild"] = True
-        part = dest / (_STATE_FILE + ".part")
-        part.write_text(json.dumps(state) + "\n", encoding="utf-8")
-        os.replace(part, dest / _STATE_FILE)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path, "a+b")
+    if handle is None:
+        yield  # nothing can be written here: the backup says so, with a better message
+        return
+    with handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(1 << 30)  # far past the end: a Windows lock also stops reads, and data/ is read whole
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise cli.CliError("another upgrade of this app is running. Wait for it to end, then run this "
+                                   "again.") from exc
+            yield  # a file system without locks: go on without one
+            return
+        try:
+            yield
+        finally:
+            if os.name == "nt":  # closing unlocks too, but Windows may take its time about it
+                handle.seek(1 << 30)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _interrupted_upgrade(app_root: Path) -> tuple[Path, dict] | None:
@@ -226,14 +284,15 @@ def _app_left_behind(app_root: Path, data_root: Path, backup: Path, state: dict,
     return not _run_since(app_root, data_root, float(state.get("until") or 0) or time.time())
 
 
-def _put_back_toolbox(app_input: Path) -> None:
+def _put_back_toolbox(cli, app_input: Path) -> None:
     """A regeneration deletes _ops/ and writes it again near its end. Interrupted in between, nothing recognizes
     the app any more, so this comes before anything looks at it."""
     if npdev_monitor._read_json(app_input / "_ops" / "resolved-db-plan.json") is not None:
         return
     found = _interrupted_upgrade(app_input)
     if found is not None and (found[0] / "code" / "_ops").is_dir():
-        shutil.copytree(found[0] / "code" / "_ops", app_input / "_ops", dirs_exist_ok=True)
+        with _one_upgrade_at_a_time(cli, app_input):  # not under the feet of an upgrade that is still generating
+            shutil.copytree(found[0] / "code" / "_ops", app_input / "_ops", dirs_exist_ok=True)
 
 
 def _put_back_previous_version(cli, app: "_App") -> dict | None:
@@ -363,7 +422,8 @@ def impact_run(java: str, jar: Path, app_root: Path, profile: str, timeout: int 
     completed = subprocess.run(
         [java, "-Dnpdev.schema.lifecycle.mode=REPORT_ONLY", "-jar", str(jar),
          f"--spring.profiles.active={profile}"],
-        cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=timeout)
+        cwd=str(app_root), capture_output=True, text=True, errors="replace", timeout=timeout,
+        **npdev_jobs.dies_with_parent())
     return completed.returncode, (completed.stdout or "") + "\n" + (completed.stderr or "")
 
 
@@ -836,8 +896,8 @@ def check_app(args: argparse.Namespace, cli) -> dict:
 def upgrade_app(args: argparse.Namespace, cli) -> dict:
     global _building_for
     try:
-        with _children_stop_with_us():
-            return _upgrade(args, cli)
+        with _children_stop_with_us(), contextlib.ExitStack() as held:
+            return _upgrade(args, cli, held)
     except (KeyboardInterrupt, SystemExit):
         if _building_for is not None:
             print(f"upgrade interrupted. The backup is {_building_for}. Run the same command again: it puts the "
@@ -847,7 +907,7 @@ def upgrade_app(args: argparse.Namespace, cli) -> dict:
         _building_for = None
 
 
-def _upgrade(args: argparse.Namespace, cli) -> dict:
+def _upgrade(args: argparse.Namespace, cli, held: contextlib.ExitStack) -> dict:
     global _building_for
     started = time.monotonic()
     timeout = int(getattr(args, "timeout", None) or 900)
@@ -864,11 +924,15 @@ def _upgrade(args: argparse.Namespace, cli) -> dict:
         return result
 
     # ---- PREFLIGHT ---------------------------------------------------------------------------
-    with contextlib.suppress(OSError):  # if this cannot be done, _probe says the app is not recognized
-        _put_back_toolbox(Path(args.app).expanduser().resolve())
-    app, refusal = _probe(args, cli)
-    if app is None:
-        return refuse(refusal)
+    try:
+        with contextlib.suppress(OSError):  # if this cannot be done, _probe says the app is not recognized
+            _put_back_toolbox(cli, Path(args.app).expanduser().resolve())
+        app, refusal = _probe(args, cli)
+        if app is None:
+            return refuse(refusal)
+        held.enter_context(_one_upgrade_at_a_time(cli, app.root))  # until the run ends
+    except cli.CliError as exc:
+        return refuse(_refusal(cli, "PREFLIGHT", "UPGRADE_IN_PROGRESS", str(exc)))
     app_root, port, engine = app.root, app.port, app.engine
     is_embedded, is_memory, data_root = app.is_embedded, app.is_memory, app.data_root
 
@@ -1077,3 +1141,125 @@ def _upgrade(args: argparse.Namespace, cli) -> dict:
         if booted.get(key):
             result[key] = booted[key]
     return result
+
+
+# --------------------------------------------------------------------------------------------
+# `upgrade --package` on an installed app: the same copy first, and the same way back
+# --------------------------------------------------------------------------------------------
+def put_toolbox_back_if_lost(cli, target: Path) -> None:
+    """Before `upgrade --package` looks at its target: an undo that was killed can leave it without _ops/, and it
+    would then be taken for a new install. So a copy back that fails stops the run."""
+    try:
+        _put_back_toolbox(cli, target)
+    except OSError as exc:
+        raise cli.CliError(
+            f"an earlier upgrade of {target} did not finish and its _ops/ folder could not be put back: {exc}. "
+            "Nothing was installed. Free disk space or close whatever holds that file, then run this again.") from exc
+
+
+def _dump_server_data(args: argparse.Namespace, cli, app: _App, dest: Path) -> Path | None:
+    """The database dump now in the backup folder, or None when this app has no way to make one (a packaged app
+    ships no deploy/). A way that is there and fails refuses the upgrade."""
+    completed = None if getattr(args, "skip_db_backup", False) else backup_server_data(app.root)
+    if completed is None:
+        return None
+    if completed.returncode != 0:
+        raise cli.CliError(
+            f"deploy/backup.sh failed, so nothing was changed: {(completed.stderr or '')[-300:]} Fix the backup (is "
+            "the database up?), or pass --skip-db-backup after backing the database up yourself.")
+    return _copy_server_dump(app.root, dest, completed)
+
+
+@contextlib.contextmanager
+def guarded_package_swap(args: argparse.Namespace, cli, record: dict, running: bool, report: dict):
+    """Around the file swap of `upgrade --package`. What an unfinished upgrade left is put back first (never under a
+    running app), then the code and the embedded data are copied into data/backups/pre-upgrade-<UTC>/. A swap that
+    does not finish is undone: at once when it fails or is interrupted, by the next upgrade when the process was
+    killed. The swap never writes data, so undoing it never replaces data. Fills report["backupDir"] and
+    report["diagnostics"]."""
+    app = _App(args, cli, record, Path(record["finalAppRoot"]))
+    say = report["diagnostics"].append
+    ops_dir = Path(record.get("opsDir") or app.root / "_ops")
+    with _children_stop_with_us(), _one_upgrade_at_a_time(cli, app.root):
+        if not running:
+            try:
+                put_back = _put_back_previous_version(cli, app)
+            except OSError as exc:
+                raise cli.CliError(
+                    "an earlier upgrade of this app did not finish, and putting the version from before it back "
+                    f"failed: {exc}. Close whatever holds that file, then run this again.") from exc
+            if put_back is not None:
+                say(put_back)
+
+        dest = backup_dir_for(app.root)
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            old_jar = backup_code(app.root, dest, cli._find_jar)
+            if ops_dir.is_dir() and ops_dir.resolve() != (app.root / "_ops").resolve():
+                shutil.copytree(ops_dir, dest / "code" / _OPS_BESIDE,
+                                ignore=shutil.ignore_patterns("app.pid", "app.port", "*.log", "SUPER_USER_KEY.txt"))
+            dump = None
+            if app.is_embedded or not app.engine:  # an app that does not say its engine may keep its data here
+                backup_embedded_data(app.data_root, dest)
+            if not app.is_embedded and not app.is_memory:
+                dump = _dump_server_data(args, cli, app, dest)
+        except BaseException as exc:
+            shutil.rmtree(dest, ignore_errors=True)  # half a copy must never pass for one
+            if isinstance(exc, (OSError, subprocess.SubprocessError)):
+                raise cli.CliError(f"could not back the app up, so nothing was changed: {exc}. Stop the app if it is "
+                                   "running, make sure there is free disk space, and run this again.") from exc
+            raise
+        report["backupDir"] = str(dest)
+
+        # The same notes `--app` keeps, so whichever upgrade runs next can tell an unfinished swap from a rebuild.
+        marked = False
+        with contextlib.suppress(OSError):
+            (app.root / _BUILD_MARK).write_text(json.dumps({"upgradeBackup": dest.name}) + "\n", encoding="utf-8")
+            marked = True
+        # BUILD: files change, the data does not. Without this note a killed swap could not be told apart.
+        if not _write_state(dest, "BUILD", time.time(), marks_build=marked):
+            shutil.rmtree(dest, ignore_errors=True)
+            raise cli.CliError(f"could not write in {dest.parent}, so nothing was changed. Make sure there is free "
+                               "disk space, then run this again.")
+        try:
+            yield
+        except BaseException as failed:
+            try:
+                for half in (app.root / "build" / "libs").glob("FinalExec-*.jar.part"):
+                    half.unlink()
+                restore(app.root, dest, embedded=False)
+            except OSError as exc:
+                raise cli.CliError(
+                    f"the upgrade failed ({type(failed).__name__}: {failed}) and the previous version could not be "
+                    f"put back yet: {exc}. Close whatever holds that file (a running app holds its jar) and run the "
+                    f"same command again; the previous version is in {dest / 'code'}.") from failed
+            _write_state(dest, "DONE")
+            if isinstance(failed, OSError):
+                raise cli.CliError(f"the upgrade failed: {failed}. The version from before it was put back and the "
+                                   f"data was not touched. Backup: {dest}") from failed
+            print(f"upgrade interrupted: the version from before it was put back. Backup: {dest}", file=sys.stderr)
+            raise
+        if not _write_state(dest, "DONE"):
+            say(cli._diag("BACKUP", "NOT_MARKED_DONE",
+                          f"the upgrade is complete, but that could not be written down. Delete {dest / _STATE_FILE} "
+                          "before the next upgrade, or that one puts the old version back first."))
+
+    if old_jar is None:
+        say(cli._diag("BACKUP", "NO_PREVIOUS_JAR", "no previous build was found under build/libs, so there is no "
+                                                   "previous version to go back to."))
+    else:
+        say(cli._diag("BACKUP", "PREVIOUS_VERSION_KEPT",
+                      f"the version from before this upgrade is in {dest}. To go back: stop the app, then put what is "
+                      "in code/ (the jar into build/libs, npdev-generated/, _ops/) in place of the new files."
+                      + (" data/ holds the data as it was before the upgrade: putting that back too loses "
+                         "everything entered since, so copy the present data/ somewhere first."
+                         if app.is_embedded else "")))
+    if app.is_embedded and running:
+        say(cli._diag("BACKUP", "DATA_COPIED_WHILE_RUNNING", "the app was running while its data was copied, so that "
+                                                             "copy may not be consistent."))
+    elif dump is not None:
+        say(cli._diag("BACKUP", "DB_BACKED_UP", f"the database dump is {dump}; to load it again: "
+                                                f"bash deploy/restore.sh \"{dump}\" --yes"))
+    elif not app.is_embedded and not app.is_memory:
+        say(cli._diag("BACKUP", "DB_NOT_BACKED_UP", "the database was NOT backed up. Dump it before you start the new "
+                                                    "version: the first start changes its tables."))

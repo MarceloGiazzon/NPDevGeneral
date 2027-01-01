@@ -15,6 +15,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -493,6 +494,14 @@ class UpgradeAppTest(unittest.TestCase):
         self.assertIn("--yes", manual[0]["message"])
         self.assertTrue((Path(result["backupDir"]) / "db-dump" / "demo-1.sql").is_file())
 
+    def test_a_second_upgrade_at_the_same_time_is_refused(self):
+        with npdev_app_upgrade._one_upgrade_at_a_time(npdev_cli, self.app.root):
+            result = self._upgrade()
+        self.assertEqual(result["outcome"], "REFUSED")
+        self.assertEqual(result["diagnostics"][-1]["code"], "UPGRADE_IN_PROGRESS")
+        self.assertEqual(self.app.calls, [])
+        self.assertEqual(self._backups(), [])
+
     def test_not_an_app_is_refused(self):
         with mock.patch.object(npdev_cli.npdev_monitor, "probe_app",
                                return_value={"isAppRoot": False, "detail": "not a generated NPDev app"}):
@@ -868,6 +877,62 @@ with npdev_app_upgrade._children_stop_with_us():
         middle.kill()
         middle.wait(30)
         self._until(lambda: not npdev_jobs.pid_alive(worker), "the build survived the killed upgrade")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the parent-death signal is Linux's")
+class KilledUpgradeOnLinuxTest(unittest.TestCase):
+    """Real processes: SIGKILL runs no code of the upgrade, so the kernel has to stop what it was waiting for."""
+
+    MIDDLE = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import npdev_app_upgrade, npdev_cli
+if sys.argv[2] == "build":
+    npdev_cli._run_bounded(["sh", sys.argv[3]], sys.argv[4], time.monotonic() + 100)
+else:
+    npdev_app_upgrade.impact_run(sys.argv[3], "app.jar", sys.argv[4], "dev", timeout=100)
+"""
+
+    def _kill_while_waiting(self, step: str) -> None:
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            pid_file = folder / "worker.pid"
+            (folder / "worker.py").write_text(
+                "import os, sys, time\n"
+                "open(sys.argv[1] + '.part', 'w').write(str(os.getpid()))\n"
+                "os.replace(sys.argv[1] + '.part', sys.argv[1])\n"
+                "time.sleep(120)\n", encoding="utf-8")
+            # `exec`, as gradlew starts Java
+            program = folder / "program.sh"
+            program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{folder / "worker.py"}" "{pid_file}"\n',
+                               encoding="utf-8")
+            program.chmod(0o755)
+            (folder / "middle.py").write_text(self.MIDDLE, encoding="utf-8")
+            middle = subprocess.Popen([sys.executable, "-B", str(folder / "middle.py"), str(CLI_DIR), step,
+                                       str(program), str(folder)])
+            self.addCleanup(middle.kill)
+            deadline = time.monotonic() + 30
+            while not pid_file.is_file():
+                self.assertLess(time.monotonic(), deadline, "the worker did not start")
+                time.sleep(0.1)
+            worker = int(pid_file.read_text())
+
+            def stop_worker() -> None:  # this one process: it shares this test run's process group
+                if npdev_jobs.pid_alive(worker):
+                    os.kill(worker, signal.SIGKILL)
+
+            self.addCleanup(stop_worker)
+            middle.kill()  # SIGKILL
+            middle.wait(30)
+            while npdev_jobs.pid_alive(worker):
+                self.assertLess(time.monotonic(), deadline, f"the {step} survived the killed upgrade")
+                time.sleep(0.1)
+
+    def test_a_killed_upgrade_takes_its_build_with_it(self):
+        self._kill_while_waiting("build")
+
+    def test_a_killed_upgrade_takes_its_impact_check_with_it(self):
+        self._kill_while_waiting("impact")
 
 
 class UpgradeFindsTheModelTest(unittest.TestCase):

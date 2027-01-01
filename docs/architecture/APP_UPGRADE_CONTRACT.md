@@ -59,8 +59,7 @@ version or puts the previous version back and boots it again. The model/config a
 The JSON result's `outcome` is `UPGRADED`, `REFUSED` (nothing was applied), `ROLLED_BACK` (new version failed,
 old one healthy again) or `ROLLBACK_FAILED` (the message names the backup directory); exit code 0 only for
 `UPGRADED`. `--stop` runs the app's own `_ops` stop script (it needs `_ops/app.pid`), so an app started by
-`npdev run app` rather than `_ops/Start-App.ps1` must be stopped by hand. `npdev upgrade --package ... --target ...` (installing a packaged artifact) is a separate mode and
-is unchanged.
+`npdev run app` rather than `_ops/Start-App.ps1` must be stopped by hand. `npdev upgrade --package ... --target ...` (installing a packaged artifact) is a separate mode, described below.
 
 | Phase | What happens | Refuses / rolls back when |
 |---|---|---|
@@ -79,6 +78,28 @@ What is backed up, per engine:
 | H2 (`H2Local` / `H2Server` file databases) | a copy of the data directory (the app is stopped, so the copy is consistent; `data/backups/` is never copied into itself) | automatically |
 | Postgres / MySQL (compose) | `deploy/backup.sh` dump, copied into `pre-upgrade-<UTC>/db-dump/` | **not** automatically: the migration may be fine and the failure elsewhere. The result prints the exact `bash deploy/restore.sh <dump> --yes` command instead |
 | InMemory | nothing | n/a |
+
+## `npdev upgrade --package` — installing a packaged app over an installed one (R9.5)
+
+```
+npdev upgrade --package <dir-or-zip> --target <app-dir> [--check] [--force] [--skip-db-backup]
+```
+
+It swaps the jar, `npdev-generated/` and the `_ops/` scripts. It does not build, boot or migrate anything: the
+database changes when the new version is first started. So, before it writes anything into an installed app, it
+copies what it is about to replace into `<app>/data/backups/pre-upgrade-<UTC>/` (`backupDir` in the result): the
+code and, for H2, the data. For Postgres/MySQL it runs `deploy/backup.sh` when the app has one (a failing script
+refuses the upgrade; `--skip-db-backup` skips it). A packaged app ships no `deploy/`, and the result then says
+`DB_NOT_BACKED_UP`: dump the database before starting the new version.
+
+A swap that fails or is interrupted with Ctrl+C is undone at once. One whose process was killed is undone by the
+next upgrade, of either mode, before it does anything else, unless the app has been rebuilt or started since.
+Only one upgrade of an app runs at a time, of either mode; a second one is refused.
+
+Going back after the new version was started is done by hand: stop the app, put what is in `code/` (the jar into
+`build/libs/`, `npdev-generated/`, `_ops/`) in place of the new files, and, if the data must go back too, replace
+`data/` (keep `data/backups/`) with the backup's `data/`. That loses everything entered since the upgrade, so copy
+the present `data/` somewhere first.
 
 ## Platform version pairing
 

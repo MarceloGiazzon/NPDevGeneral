@@ -27,6 +27,10 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: `npdev pack push` names a needed `pack.json` that cannot be read, instead of crashing.
 - `npdev validator --help` names the online page and connector.
 - Fixed: a connector address with a trailing slash (`/mcp/`) works, online and on a computer (there, with the token in the header).
+- Fixed: `npdev upgrade --package` kept no copy of what it replaced. An installed app now gets its code and H2 data copied into `data/backups/` first, a swap that fails or is interrupted is undone, and for Postgres/MySQL without `deploy/backup.sh` the result says the database was not backed up.
+- Fixed: on Linux, `npdev upgrade` killed by force left its build running.
+- Fixed: a second `npdev upgrade` of the same app is refused while one is running, so neither can put an old version back under the other.
+- Fixed: a package no longer replaces the upgrade history of the app it is installed on.
 
 ## [beta1.25] - 2026-12-31
 

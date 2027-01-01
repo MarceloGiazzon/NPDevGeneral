@@ -3718,6 +3718,8 @@ def _run_bounded(command: list[str], cwd, deadline: float, **kwargs) -> subproce
     to the whole pipeline, not just the final health-poll."""
     import time
 
+    import npdev_jobs
+
     remaining = deadline - time.monotonic()
     if remaining <= 1:
         raise _DeadlineExceeded()
@@ -3726,7 +3728,8 @@ def _run_bounded(command: list[str], cwd, deadline: float, **kwargs) -> subproce
         # otherwise lose the whole output, leaving the person a UnicodeDecodeError instead of the real error.
         # On Windows the limit must stop the whole tree: stopping cmd.exe alone leaves Java holding the pipes.
         runner = _run_captured_tree if os.name == "nt" else _run_captured
-        return runner(command, cwd=cwd, timeout=remaining, **kwargs)
+        # Elsewhere, a build must not go on after this process is killed (Windows: upgrade's job object).
+        return runner(command, cwd=cwd, timeout=remaining, **npdev_jobs.dies_with_parent(), **kwargs)
     except subprocess.TimeoutExpired as exc:
         raise _DeadlineExceeded() from exc
 
@@ -15661,7 +15664,7 @@ PACKAGE_SPARED_DIR_NAMES = npdev_monitor._CLONE_SPARED_DIR_NAMES
 # rest are things only a RUNNING install should ever have (a tracked PID, a stderr scratch file, a
 # one-time bootstrap secret, and any rolled log file).
 _PACKAGE_OPS_STATE_EXCLUDES = {"resolved-db-plan.json", "app.pid", "app.port", "app.stderr.log",
-                              "SUPER_USER_KEY.txt"}
+                              "SUPER_USER_KEY.txt", "upgrade-build.json", UPGRADE_HISTORY_NAME}
 
 
 def _ops_tree_files(ops_src: Path) -> list[tuple[Path, Path]]:
@@ -16917,6 +16920,7 @@ def _print_upgrade_check(target_input: Path, target_record: dict, package_app_di
     print(json.dumps({
         "check": True,
         "ok": not diagnostics,
+        "backupDir": None,
         "diagnostics": diagnostics,
         "target": str(target),
         "freshInstall": fresh_install,
@@ -16935,11 +16939,16 @@ def run_upgrade(args: argparse.Namespace) -> int:
     """R9.5: install `--package` onto `--target`, or upgrade it in place, WITHOUT touching
     data/logs/secrets -- the same three directories a regeneration spares. `--target` not existing
     (or not yet a discoverable app) is treated as a fresh install, not an error. `--check` prints what
-    would happen and writes nothing.
+    would happen and writes nothing. On an installed app the code and the embedded data are copied first
+    and a swap that does not finish is undone (`npdev_app_upgrade.guarded_package_swap`).
     """
     manifest, package_app_dir = _read_package_manifest(args.package)
 
+    import npdev_app_upgrade  # local import, as elsewhere
+
     target_input = Path(args.target).expanduser().resolve()
+    if not getattr(args, "check", False):
+        npdev_app_upgrade.put_toolbox_back_if_lost(sys.modules[__name__], target_input)
     target_record = npdev_monitor.probe_app(target_input, include_info=False)
     fresh_install = not target_record.get("isAppRoot")
 
@@ -16976,77 +16985,85 @@ def run_upgrade(args: argparse.Namespace) -> int:
         target_ops_dir = (Path(target_record["opsDir"]) if target_record.get("opsDir")
                           else target_final_app_root / "_ops")
 
-    spared_before = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
-
-    # Jar swap: no other FinalExec-*.jar may stay under target/build/libs, so Start-App.ps1's own
-    # `Select-Object -First 1` over `FinalExec-*.jar` can never pick a stale one. The new jar is copied
-    # beside its place first and takes its name in one step: an interrupted copy leaves no half a jar.
-    target_libs = target_final_app_root / "build" / "libs"
-    target_libs.mkdir(parents=True, exist_ok=True)
-    jar_part = target_libs / (new_jar.name + ".part")
-    shutil.copy2(new_jar, jar_part)
-    removed_jars = []
+    backup_report = {"backupDir": None, "diagnostics": []}
+    guard = contextlib.nullcontext()
     if not fresh_install:
-        # On a fresh install the copytree above already placed the package's own jar and nothing
-        # else -- reporting it as "removed" would misleadingly suggest a stale jar existed.
-        for stale in target_libs.glob("FinalExec-*.jar"):
-            if stale.name not in removed_jars:
-                removed_jars.append(stale.name)
-            if stale.name != new_jar.name:
-                stale.unlink()
-    os.replace(jar_part, target_libs / new_jar.name)
+        guard = npdev_app_upgrade.guarded_package_swap(
+            args, sys.modules[__name__], target_record, bool(target_record.get("listening")), backup_report)
 
-    # `npdev-generated/` is CODE too -- see `run_package`'s own doc for why bundling the WHOLE
-    # directory (not just its plugin-packages subfolder) is load-bearing: the plugin discovery AND
-    # the strict-execution signature check both read it off disk, relative to the JVM's cwd, at
-    # boot. Refreshed on every upgrade like the jar and _ops scripts, never spared.
-    npdev_generated_relpath = Path("npdev-generated")
-    package_npdev_generated = package_app_dir / npdev_generated_relpath
-    updated_npdev_generated = False
-    if package_npdev_generated.is_dir():
-        target_npdev_generated = target_final_app_root / npdev_generated_relpath
-        if target_npdev_generated.exists():
-            shutil.rmtree(target_npdev_generated)
-        shutil.copytree(package_npdev_generated, target_npdev_generated)
-        updated_npdev_generated = True
+    with guard:
+        spared_before = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
 
-    # _ops scripts are CODE, always overwritten by an upgrade -- unlike resolved-db-plan.json below,
-    # which is INSTALL-SPECIFIC state (the port/engine this particular target was set up with).
-    # `_copy_ops_tree` is an OVERLAY here (target_ops_dir already exists): it only overwrites files
-    # the package itself carries, leaving target-only state (app.pid, SUPER_USER_KEY.txt, a live
-    # log) alone -- the same exclusion list that kept them out of the package in the first place.
-    package_ops_dir = package_app_dir / "_ops"
-    updated_scripts = _copy_ops_tree(package_ops_dir, target_ops_dir)
+        # Jar swap: no other FinalExec-*.jar may stay under target/build/libs, so Start-App.ps1's own
+        # `Select-Object -First 1` over `FinalExec-*.jar` can never pick a stale one. The new jar is copied
+        # beside its place first and takes its name in one step: an interrupted copy leaves no half a jar.
+        target_libs = target_final_app_root / "build" / "libs"
+        target_libs.mkdir(parents=True, exist_ok=True)
+        jar_part = target_libs / (new_jar.name + ".part")
+        shutil.copy2(new_jar, jar_part)
+        removed_jars = []
+        if not fresh_install:
+            # On a fresh install the copytree above already placed the package's own jar and nothing
+            # else -- reporting it as "removed" would misleadingly suggest a stale jar existed.
+            for stale in target_libs.glob("FinalExec-*.jar"):
+                if stale.name not in removed_jars:
+                    removed_jars.append(stale.name)
+                if stale.name != new_jar.name:
+                    stale.unlink()
+        os.replace(jar_part, target_libs / new_jar.name)
 
-    target_plan_path = target_ops_dir / "resolved-db-plan.json"
-    wrote_fresh_plan = False
-    if not target_plan_path.is_file() or fresh_install:
-        package_plan_path = package_ops_dir / "resolved-db-plan.json"
-        if package_plan_path.is_file():
-            shutil.copy2(package_plan_path, target_plan_path)
-            wrote_fresh_plan = True
+        # `npdev-generated/` is CODE too -- see `run_package`'s own doc for why bundling the WHOLE
+        # directory (not just its plugin-packages subfolder) is load-bearing: the plugin discovery AND
+        # the strict-execution signature check both read it off disk, relative to the JVM's cwd, at
+        # boot. Refreshed on every upgrade like the jar and _ops scripts, never spared.
+        npdev_generated_relpath = Path("npdev-generated")
+        package_npdev_generated = package_app_dir / npdev_generated_relpath
+        updated_npdev_generated = False
+        if package_npdev_generated.is_dir():
+            target_npdev_generated = target_final_app_root / npdev_generated_relpath
+            if target_npdev_generated.exists():
+                shutil.rmtree(target_npdev_generated)
+            shutil.copytree(package_npdev_generated, target_npdev_generated)
+            updated_npdev_generated = True
 
-    marker_src = package_app_dir / ".npdev-root"
-    if marker_src.is_file() and not (target_final_app_root / ".npdev-root").is_file():
-        shutil.copy2(marker_src, target_final_app_root / ".npdev-root")
+        # _ops scripts are CODE, always overwritten by an upgrade -- unlike resolved-db-plan.json below,
+        # which is INSTALL-SPECIFIC state (the port/engine this particular target was set up with).
+        # `_copy_ops_tree` is an OVERLAY here (target_ops_dir already exists): it only overwrites files
+        # the package itself carries, leaving target-only state (app.pid, SUPER_USER_KEY.txt, a live
+        # log) alone -- the same exclusion list that kept them out of the package in the first place.
+        package_ops_dir = package_app_dir / "_ops"
+        updated_scripts = _copy_ops_tree(package_ops_dir, target_ops_dir)
 
-    spared_after = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
-    data_preserved = spared_before == spared_after
+        target_plan_path = target_ops_dir / "resolved-db-plan.json"
+        wrote_fresh_plan = False
+        if not target_plan_path.is_file() or fresh_install:
+            package_plan_path = package_ops_dir / "resolved-db-plan.json"
+            if package_plan_path.is_file():
+                shutil.copy2(package_plan_path, target_plan_path)
+                wrote_fresh_plan = True
 
-    history_path = target_ops_dir / UPGRADE_HISTORY_NAME
-    history = npdev_monitor._read_json(history_path)  # None also for a file an interrupted run cut short
-    if not isinstance(history, dict):
-        history = {"schemaVersion": "npdev-upgrade-history.v1", "entries": []}
-    history.setdefault("entries", []).append({
-        "at": _utc_now(),
-        "fromPackage": str(Path(args.package).expanduser().resolve()),
-        "removedJars": removed_jars,
-        "installedJar": new_jar.name,
-        "jarSha256": manifest.get("jarSha256"),
-        "freshInstall": fresh_install,
-        "dataPreserved": data_preserved,
-    })
-    history_path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+        marker_src = package_app_dir / ".npdev-root"
+        if marker_src.is_file() and not (target_final_app_root / ".npdev-root").is_file():
+            shutil.copy2(marker_src, target_final_app_root / ".npdev-root")
+
+        spared_after = {name: _hash_tree(target_final_app_root / name) for name in sorted(PACKAGE_SPARED_DIR_NAMES)}
+        data_preserved = spared_before == spared_after
+
+        history_path = target_ops_dir / UPGRADE_HISTORY_NAME
+        history = npdev_monitor._read_json(history_path)  # None also for a file an interrupted run cut short
+        if not isinstance(history, dict):
+            history = {"schemaVersion": "npdev-upgrade-history.v1", "entries": []}
+        history.setdefault("entries", []).append({
+            "at": _utc_now(),
+            "fromPackage": str(Path(args.package).expanduser().resolve()),
+            "removedJars": removed_jars,
+            "installedJar": new_jar.name,
+            "jarSha256": manifest.get("jarSha256"),
+            "freshInstall": fresh_install,
+            "dataPreserved": data_preserved,
+            "backupDir": backup_report["backupDir"],
+        })
+        history_path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
 
     result = {
         "ok": True,
@@ -17059,6 +17076,7 @@ def run_upgrade(args: argparse.Namespace) -> int:
         "wroteFreshDbPlan": wrote_fresh_plan,
         "dataPreserved": data_preserved,
         "sparedDirectories": sorted(PACKAGE_SPARED_DIR_NAMES),
+        **backup_report,
     }
     print(json.dumps(result, indent=2))
     return 0
@@ -19810,7 +19828,7 @@ def build_parser() -> argparse.ArgumentParser:
         "upgrade",
         help="Install or in-place upgrade a `npdev package` artifact onto a target app directory "
              "(R9.5), WITHOUT touching data/logs/secrets -- the same three directories a "
-             "regeneration spares.",
+             "regeneration spares. An installed app is backed up first, under data/backups/.",
     )
     upgrade_parser.add_argument("--package", default=None,
                                 help="a package directory or .zip produced by `npdev package` "
@@ -19852,8 +19870,8 @@ def build_parser() -> argparse.ArgumentParser:
                                      "removals the person confirmed (`Concept` = its table, `Concept.field` = one "
                                      "column); a destructive change the list does not cover is refused")
     upgrade_parser.add_argument("--skip-db-backup", action="store_true",
-                                help="with --app: do not require a Postgres/MySQL dump (you backed the "
-                                     "database up yourself)")
+                                help="do not require (--app) or take (--package) a Postgres/MySQL dump (you "
+                                     "backed the database up yourself)")
     upgrade_parser.add_argument("--timeout", type=int, default=900,
                                 help="with --app: overall wall-clock budget in seconds (default 900)")
     upgrade_parser.add_argument("--json", action="store_true",
