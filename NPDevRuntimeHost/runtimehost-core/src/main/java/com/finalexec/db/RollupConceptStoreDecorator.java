@@ -435,10 +435,11 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
     }
 
     /**
-     * Re-evaluates, in declared order, every {@code derivedExpression} of {@code conceptName} that
-     * names a field in {@code changed} (a rollup, or a field derived earlier in this pass) against
-     * {@code data}. Returns only the derived values that now differ. A value that cannot be evaluated
-     * is left alone: a child write must never fail because the parent's formula does.
+     * Re-evaluates every {@code derivedExpression} of {@code conceptName} that names a field in
+     * {@code changed} (a rollup, or a field derived again here) against {@code data}, until nothing
+     * moves: a field may be declared before the one it reads. Returns only the derived values that now
+     * differ. A value that cannot be evaluated is left alone: a child write must never fail because the
+     * parent's formula does.
      */
     private Map<String, Object> rederive(String conceptName, Map<String, Object> data, Set<String> changed) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -451,21 +452,27 @@ public final class RollupConceptStoreDecorator implements ConceptStore {
                 continue;
             }
             Map<String, Object> scope = new LinkedHashMap<>(data);
-            for (CompiledField field : concept.getFieldsInDeclaredOrder()) {
-                String expression = field.getSchema() == null ? null : field.getSchema().getDerivedExpression();
-                if (expression == null || expression.isBlank() || !mentionsAny(expression, changed)) {
-                    continue;
-                }
-                Object value;
-                try {
-                    value = ValueExpressionEvaluator.evaluate(expression, scope);
-                } catch (RuntimeException unevaluable) {
-                    continue;
-                }
-                if (value != null && !numericallyEqual(valueOf(scope, field.getName()), value)) {
-                    out.put(field.getName(), value);
-                    scope.put(field.getName(), value);
-                    changed.add(field.getName());
+            List<CompiledField> fields = concept.getFieldsInDeclaredOrder();
+            boolean moved = true;
+            for (int pass = 0; moved && pass < fields.size(); pass++) {
+                moved = false;
+                for (CompiledField field : fields) {
+                    String expression = field.getSchema() == null ? null : field.getSchema().getDerivedExpression();
+                    if (expression == null || expression.isBlank() || !mentionsAny(expression, changed)) {
+                        continue;
+                    }
+                    Object value;
+                    try {
+                        value = ValueExpressionEvaluator.evaluate(expression, scope);
+                    } catch (RuntimeException unevaluable) {
+                        continue;
+                    }
+                    if (value != null && !numericallyEqual(valueOf(scope, field.getName()), value)) {
+                        out.put(field.getName(), value);
+                        scope.put(field.getName(), value);
+                        changed.add(field.getName());
+                        moved = true;
+                    }
                 }
             }
         }

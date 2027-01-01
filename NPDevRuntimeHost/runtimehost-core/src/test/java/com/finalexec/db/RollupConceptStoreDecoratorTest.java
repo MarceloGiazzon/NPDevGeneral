@@ -27,6 +27,7 @@ class RollupConceptStoreDecoratorTest {
               { "name": "likeCount", "type": "integer" },
               { "name": "totalWeight", "type": "decimal" },
               { "name": "maxWeight", "type": "decimal" },
+              { "name": "likeBanner", "type": "string", "derivedExpression": "concat('b', likeLabel)" },
               { "name": "likeScore", "type": "integer", "derivedExpression": "likeCount * 2" },
               { "name": "likeLabel", "type": "string", "derivedExpression": "concat('s', likeScore)" } ],
               "rollups": [
@@ -128,6 +129,12 @@ class RollupConceptStoreDecoratorTest {
         assertEquals("s4", String.valueOf(field("m1", "likeLabel")), "a field derived from a derived field follows too");
         store.deleteById("default", "Like", "l2");
         assertEquals(2L, ((Number) field("m1", "likeScore")).longValue());
+    }
+
+    @Test
+    void aDerivedFieldDeclaredBeforeTheOneItReadsFollowsTheChildWritesToo() {
+        save("Like", "l1", Map.of("mosaicId", "m1", "weight", 2));
+        assertEquals("bs2", String.valueOf(field("m1", "likeBanner")));
     }
 
     @Test

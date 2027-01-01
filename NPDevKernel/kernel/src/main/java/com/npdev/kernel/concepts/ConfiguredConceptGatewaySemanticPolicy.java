@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -389,7 +390,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 }
             }
             if (hasText(field.derivedExpression())) {
-                Object derivedValue = evaluateValueExpression(field.derivedExpression(), data);
+                Object derivedValue = evaluateValueExpression(field.derivedExpression(), overlaid(previousData, data));
                 if (derivedValue != null) {
                     data.put(field.name(), derivedValue);
                     derived.add(field.name());
@@ -398,17 +399,21 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         }
         // A reference the loop itself filled (from $user, say) is read now.
         fillParentDefaults(concept, data, previousData, request, parents, defaults);
-        // Derived once more: the fields are in no order, so one may have been computed before what it reads was filled.
-        for (FieldDefinition field : concept.fields().values()) {
-            Object derivedValue = hasText(field.derivedExpression())
-                    ? evaluateValueExpression(field.derivedExpression(), data) : null;
-            if (derivedValue != null) {
-                data.put(field.name(), derivedValue);
-                if (!derived.contains(field.name())) {
-                    derived.add(field.name());
-                }
+        // Derived over the row as it will be stored: an update sends only some of its fields, and a rollup keeps its
+        // stored value.
+        Map<String, Object> row = overlaid(previousData, data);
+        platformKeptFields(concept.name()).forEach(kept -> {
+            if (previousData.containsKey(kept)) {
+                row.put(kept, previousData.get(kept));
             }
-        }
+        });
+        deriveUntilStable(concept, row, field -> evaluateValueExpression(field.derivedExpression(), row))
+                .forEach((name, value) -> {
+                    data.put(name, value);
+                    if (!derived.contains(name)) {
+                        derived.add(name);
+                    }
+                });
         // A required field passed the earlier check because it has a default; a parentField default that found no
         // record left it empty, so a create is refused here instead of storing it blank.
         if (request.previousRecord().isEmpty()) {
@@ -435,6 +440,12 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         );
     }
 
+    private static Map<String, Object> overlaid(Map<String, Object> stored, Map<String, Object> written) {
+        Map<String, Object> row = new LinkedHashMap<>(stored);
+        row.putAll(written);
+        return row;
+    }
+
     /**
      * The row the {@code access.write} rules of a create are asked about. It fills in the order of
      * {@link #applyDefaultsAndDerivedValues(ConceptGatewayRequestContext, ParentRecordLookup)}, then the lifecycle's
@@ -448,7 +459,7 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                 || ExecutionContext.isSeeding(request.executionContext())) {
             return request.data();
         }
-        Map<String, Object> row = new LinkedHashMap<>(request.data());
+        Map<String, Object> row = new LinkedHashMap<>(normalized(request));
         fillParentRuleDefaults(concept, row, request, parents);
         for (FieldDefinition field : concept.fields().values()) {
             if (isBlankValue(row.get(field.name()))) {
@@ -459,15 +470,16 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             }
             deriveForRules(field, row);
         }
-        // A reference filled just above (from $user, say) is read now, and what derives is computed once more.
+        // A reference filled just above (from $user, say) is read now, and what derives is computed as far as the
+        // stored row's is.
         fillParentRuleDefaults(concept, row, request, parents);
-        concept.fields().values().forEach(field -> deriveForRules(field, row));
+        deriveUntilStable(concept, row, field -> valueForRules(field, row));
         LifecycleDefinition lifecycle = concept.lifecycle();
         if (lifecycle != null && hasText(lifecycle.statusField()) && hasText(lifecycle.initialState())
                 && isBlankValue(row.get(lifecycle.statusField()))) {
             row.put(lifecycle.statusField(), lifecycle.initialState());
         }
-        return row;
+        return normalized(request.withData(row));
     }
 
     private static boolean hasWriteRules(ConceptDefinition concept) {
@@ -497,17 +509,43 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
     }
 
     private static void deriveForRules(FieldDefinition field, Map<String, Object> row) {
-        if (!hasText(field.derivedExpression())) {
-            return;
-        }
-        try {
-            Object derived = evaluateValueExpression(field.derivedExpression(), row);
+        if (hasText(field.derivedExpression())) {
+            Object derived = valueForRules(field, row);
             if (derived != null) {
                 row.put(field.name(), derived);
             }
+        }
+    }
+
+    private static Object valueForRules(FieldDefinition field, Map<String, Object> row) {
+        try {
+            return evaluateValueExpression(field.derivedExpression(), row);
         } catch (RuntimeException noValue) {
             // The write itself reports an expression that cannot be computed.
+            return null;
         }
+    }
+
+    /**
+     * Puts the derived values into {@code row} until nothing moves: one may read another, and the fields are in no
+     * order. The row a rule is asked about and the row that is stored are both computed here, so they cannot differ in
+     * how far a chain of derived values got. Answers the fields {@code valueOf} gave a value.
+     */
+    private static Map<String, Object> deriveUntilStable(
+            ConceptDefinition concept, Map<String, Object> row, Function<FieldDefinition, Object> valueOf) {
+        Map<String, Object> derived = new LinkedHashMap<>();
+        boolean moved = true;
+        for (int pass = 0; moved && pass < concept.fields().size(); pass++) {
+            moved = false;
+            for (FieldDefinition field : concept.fields().values()) {
+                Object value = hasText(field.derivedExpression()) ? valueOf.apply(field) : null;
+                if (value != null) {
+                    derived.put(field.name(), value);
+                    moved |= !Objects.equals(row.put(field.name(), value), value);
+                }
+            }
+        }
+        return derived;
     }
 
     private boolean fillParentRuleDefaults(
@@ -1057,16 +1095,18 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
         // ownership outside it, NOR rewrite a row they own so it falls outside it (SEC-16).
         UserScopedExpressions.ParentFields parents = parentFieldsOf(concept, request.tenantId(), lookup);
         Optional<ConceptRecord> previous = request.previousRecord();
+        // A domain type's normalization runs before the store, so the rule reads what will be stored ("hq " is "HQ").
+        Map<String, Object> sent = normalized(request);
         if (previous.isEmpty()) {
             return UserScopedExpressions.evaluate(
-                    concept.access().write(), request.data(), request.executionContext(), parents);
+                    concept.access().write(), sent, request.executionContext(), parents);
         }
         Map<String, Object> stored = previous.get().data();
         if (!UserScopedExpressions.evaluate(concept.access().write(), stored, request.executionContext(), parents)) {
             return false;
         }
         Map<String, Object> written = new LinkedHashMap<>(stored);
-        written.putAll(request.data());
+        written.putAll(sent);
         return written.equals(stored)
                 || UserScopedExpressions.evaluate(concept.access().write(), written, request.executionContext(), parents);
     }

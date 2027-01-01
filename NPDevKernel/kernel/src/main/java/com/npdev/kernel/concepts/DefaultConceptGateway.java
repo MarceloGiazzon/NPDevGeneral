@@ -714,6 +714,7 @@ public final class DefaultConceptGateway implements ConceptGateway {
         );
         if (previous.isPresent()) {
             enforceFilledDefaults(requestContext, decision);
+            enforceRowAsStored(requestContext, decision.data());
         }
 
         // LNCH-16: expectedRowVersion is a compare-and-swap request; force explicitly opts out of
@@ -1424,10 +1425,20 @@ public final class DefaultConceptGateway implements ConceptGateway {
         if (update && previous.isEmpty()) {
             return;
         }
-        if (previous.isPresent()) {
-            written = withCompletedBlanks(conceptName, written, previous.get());
+        if (previous.isEmpty()) {
+            judgeFlowWrite(conceptName, rowId, tenantId, written, previous, effectiveContext);
+            return;
         }
-        judgeFlowWrite(conceptName, rowId, tenantId, written, previous, effectiveContext);
+        judgeFlowWrite(conceptName, rowId, tenantId,
+                withCompletedBlanks(conceptName, written, previous.get()), previous, effectiveContext);
+        // Then the row the step will leave, completed the way previewFlowWrite completes it: a derived value computed
+        // again, a blank fixed default filled.
+        Map<String, Object> sent = new LinkedHashMap<>(written);
+        semanticPolicy.platformKeptFields(conceptName).forEach(sent::remove);
+        enforceRowAsStored(
+                requestContext(ConceptGatewayOperation.SAVE, conceptName, rowId, tenantId, sent, effectiveContext,
+                        Optional.empty()).withPreviousRecord(previous),
+                semanticPolicy.completeStoredRow(conceptName, previous.get().data(), sent));
     }
 
     /** The two write gates of {@link #authorizeFlowWrite} on the payload alone: this step can only add a row. */
@@ -1571,6 +1582,17 @@ public final class DefaultConceptGateway implements ConceptGateway {
         Map<String, Object> written = new LinkedHashMap<>(requestContext.data());
         decision.defaultsApplied().forEach(field -> written.put(field, decision.data().get(field)));
         enforceWriteRules(requestContext.withData(written), "CONCEPT_WRITE");
+    }
+
+    /**
+     * The row rule, asked once more about an update's row as it will be stored. The asks above lay what was sent over the
+     * stored row, so a derived value there is the old one, or one the caller chose. A rollup is the platform's to keep:
+     * the rule reads its stored value, whatever was sent.
+     */
+    private void enforceRowAsStored(ConceptGatewayRequestContext requestContext, Map<String, Object> written) {
+        Map<String, Object> row = new LinkedHashMap<>(written);
+        semanticPolicy.platformKeptFields(requestContext.conceptName()).forEach(row::remove);
+        enforceRowWritable(requestContext.withData(row), "CONCEPT_WRITE");
     }
 
     /**

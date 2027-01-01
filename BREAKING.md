@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - `access.write` judges the row as it will be stored
+
+A row rule is now asked with derived values computed again, domain-type normalization applied and, on an update, the sent rollup values ignored (a flow's update also fills the fixed defaults first): a write that passed only on the old or unnormalized value now refuses. Build the app again.
+
 ## 2027-01-01 - pages opened from disk can no longer call a dev-profile app
 
 The `dev` profile no longer allows `Origin: null`, which a `file://` page sends (and a sandboxed frame on any website). Serve the page from `http://localhost` or `http://127.0.0.1`. Build the app again.

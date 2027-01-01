@@ -6,6 +6,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ### Fixed
 
+- Fixed: a row write rule is asked about the row as it will be stored. A screen's save or a flow's update can no longer pass it with an old or a sent derived value, a sent rollup value (on an update), or a text a domain type then changes. A screen's save that sends only some fields computes derived values from the whole row (before, they were computed from what was sent). An app built before this needs to be built again.
+- Fixed: a long chain of derived values (one reads the next) is computed to the end before a create's write rule is asked, and again after a child record changes a rollup. Before, a rule could pass on a value that was still empty, and a value declared before the one it reads kept its old content. An app built before this needs to be built again.
 - Fixed: `npdev host down` no longer says it stopped when the tunnel would not stop: it keeps the link and the process number, says how to close it and exits with an error. A process that is not the tunnel is never ended.
 - Fixed: saving and password sign-in work through the link of `npdev host share` without a restart. An app built before this needs to be built again.
 - Fixed: the health page of an app answers only the status, so a shared link no longer shows the app folder's path. Component details are no longer served over HTTP on any profile. An app built before this needs to be built again.
