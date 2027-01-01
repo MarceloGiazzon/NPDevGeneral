@@ -408,6 +408,25 @@ class CatalogBriefingTests(unittest.TestCase):
         self.assertLessEqual(len([n for n in first if n.startswith("filler")]), engine.CATALOG_PICK_MAX - 2)
         self.assertEqual(engine.select_catalog_entries(crowded, "the and for"), [])   # stop words alone pick nothing
 
+    def test_a_chosen_pack_brings_what_its_own_dependencies_need(self):
+        entries = [{"pack": "shipping", "description": "Ship parcels", "needs": ["inventory"]},
+                   {"pack": "inventory", "description": "Warehouses", "needs": ["products"]},
+                   {"pack": "products", "description": "Register of things"},
+                   {"pack": "unrelated", "description": "Something else"}]
+        chosen = [e["pack"] for e in engine.select_catalog_entries(entries, "ship my parcels")]
+        self.assertEqual(chosen, ["shipping", "inventory", "products"])
+
+    def test_words_that_most_packs_use_do_not_crowd_out_the_pack_the_request_is_about(self):
+        # REG-414: "I am the manager and see everything" outweighed "how many units of each product are left"
+        chatter = "A manager keeps the records and sees them; nothing is ever lost, never."
+        entries = [{"pack": f"other{i:02d}", "description": chatter, "roles": ["manager"]} for i in range(20)]
+        entries.append({"pack": "inventory", "description": "Warehouses and a stock ledger",
+                        "concepts": ["StockItem", "Warehouse"]})
+        ask = ("I know how many units of each item are left, and which are running low. I am the manager and see "
+               "everything; I keep my records, and the same groomer must never have two appointments.")
+        chosen = [e["pack"] for e in engine.select_catalog_entries(entries, ask, limit=3)]
+        self.assertEqual(chosen, ["inventory"])
+
     # --- L1 cards of the chosen packs (FORM P7: the Manager picks, the AI reads the few cards that matter) -----------------
 
     CARD = {"id": "appointments", "version": "1.0.0", "need": "Book and manage appointments",

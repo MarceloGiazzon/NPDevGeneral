@@ -331,6 +331,12 @@ public final class CompiledModelFlowDefinitionProvider implements FlowDefinition
                 );
                 out.set(builtSizeBefore, out.get(builtSizeBefore).withTimeout(step.getTimeoutSeconds(), onTimeoutSteps));
             }
+
+            // REG-413: a task form's optional field left blank must read as empty, not as "no such field".
+            if ("await".equals(type) && step.getTask() != null && !step.getTask().getFields().isEmpty()) {
+                out.set(builtSizeBefore, out.get(builtSizeBefore).withTaskFields(
+                        step.getTask().getFields().stream().map(field -> field.name()).toList()));
+            }
         }
         return out;
     }

@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - leave pack 4.0.0: a person can no longer decide or change their own decided request
+
+`leave` 3.0.0 let a requester who was also granted update approve their own request and stretch an approved one. Approve and reject are now guarded (leaveApprover, hrAdmin, ADMIN), the row rule lets an employee write only a PENDING or CANCELLED request of their own, and `ApplyLeaveDecision` runs as system. An employee can no longer cancel an APPROVED request (HR does). An app that imports `leave@^3.0` moves to `^4.0`; no data changes.
+
 ## 2027-01-01 - `access.write` judges the row as it will be stored
 
 A row rule is now asked with derived values computed again, domain-type normalization applied and, on an update, the sent rollup values ignored (a flow's update also fills the fixed defaults first): a write that passed only on the old or unnormalized value now refuses. Build the app again.

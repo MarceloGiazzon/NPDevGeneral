@@ -81,6 +81,7 @@
   "shell.tasks.colCurrent": "Atual",
   "shell.tasks.colProposed": "Proposto",
   "shell.tasks.sending": "Enviando...",
+  "shell.tasks.nextStepFailed": "Sua resposta foi enviada, mas o passo seguinte falhou, então o registro pode não ter mudado. Peça a um administrador para verificar a tela de execuções.",
   "shell.ops.cancel": "Cancelar",
   "shell.ops.cancelConfirm": "Cancelar esta execução definitivamente? Um evento aguardado não a retomará mais.",
   "shell.ops.unstick": "Destravar",

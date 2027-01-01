@@ -2,16 +2,16 @@ id: REG-412
 title: "Published pack `leave` 3.0.0 lets a person approve their own leave request"
 type: BUG
 severity: HIGH
-status: OPEN
+status: PARTIAL
 opened: 2027-01-01
 verification: VERIFIED_LIVE
 source: an app built by an external AI with the packs, 2027-01-01.
 surface: packs/leave
 actor: ai
 detail: |
-  A requester given write access, as the pack card says, moves their row from PENDING to APPROVED and changes the
-  approved dates: the transitions have no guard and the write rule lets the owner write the row. The sample app
-  grants the requester only read and create, and the card does not say that this matters.
-  A tested patch is in the evidence folder (scratch AIAPP, leave-self-approval): only an approver decides, the
-  requester writes only a PENDING or CANCELLED row, and the decision step runs as system.
-  Left: apply it, add a behaviour test, fix the card. Publishing leave 3.0.1 is the owner's.
+  A requester given write access moved their own row from PENDING to APPROVED and changed the approved dates.
+  Fixed as leave 4.0.0 (built-in pack, dom-leave copy, workshop): guards on approve and reject, the row rule lets
+  an employee write only a PENDING or CANCELLED row, ApplyLeaveDecision runs as system, the card says what to
+  grant. dom-leave now grants the employee update on purpose and its probe refuses every self-decision (it fails
+  against 3.0.0, passes 89/89 against 4.0.0). The employee can no longer cancel an APPROVED request; HR does.
+  Left, owner only: publish leave 4.0.0 (3.0.1 would be refused: the access change is breaking).

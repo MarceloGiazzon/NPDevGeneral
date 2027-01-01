@@ -84,6 +84,8 @@ public final class FlowStepDefinition {
     private String ifExists;
     /** FORM P3-T5c stage 4: scheduleEvent -- expression that makes a delayed schedule unique across executions (null = per execution). */
     private String dedupeKey;
+    /** REG-413: await with a human task -- the fields its form declares (set once, like the ones above). */
+    private List<String> taskFields = List.of();
 
     private FlowStepDefinition(
             String name,
@@ -381,6 +383,7 @@ public final class FlowStepDefinition {
         this.errorTarget = source.errorTarget;
         this.ifExists = source.ifExists;
         this.dedupeKey = source.dedupeKey;
+        this.taskFields = source.taskFields;
     }
 
     /**
@@ -474,6 +477,7 @@ public final class FlowStepDefinition {
         this.errorTarget = source.errorTarget;
         this.ifExists = source.ifExists;
         this.dedupeKey = source.dedupeKey;
+        this.taskFields = source.taskFields;
     }
 
     /** FORM P3-T5c: the capability-call options {@code errorTarget} and {@code ifExists} (either may be null). */
@@ -501,6 +505,20 @@ public final class FlowStepDefinition {
 
     public String getDedupeKey() {
         return dedupeKey;
+    }
+
+    /**
+     * REG-413: attaches the names of the fields the await step's human-task form declares. An optional one left blank is
+     * not in the event payload (an event drops null values), so the wait binds it as an explicit null.
+     */
+    public FlowStepDefinition withTaskFields(List<String> fieldNames) {
+        FlowStepDefinition copy = new FlowStepDefinition(this, this.onFailureSteps);
+        copy.taskFields = fieldNames == null ? List.of() : List.copyOf(fieldNames);
+        return copy;
+    }
+
+    public List<String> getTaskFields() {
+        return taskFields;
     }
 
     /** Marks a capability-call step as a concept create/update (see {@link ConceptWrite}). */
@@ -574,6 +592,7 @@ public final class FlowStepDefinition {
         this.errorTarget = source.errorTarget;
         this.ifExists = source.ifExists;
         this.dedupeKey = source.dedupeKey;
+        this.taskFields = source.taskFields;
     }
 
     /** R2.5: attaches a durable await deadline (seconds from when the step first parks) and the

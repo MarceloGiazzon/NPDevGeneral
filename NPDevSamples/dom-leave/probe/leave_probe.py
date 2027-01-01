@@ -45,7 +45,7 @@ def call(who, method, path, body=None):
 
 
 def check(name, ok, detail=""):
-    results.append(ok)
+    results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name + ("  -> " + str(detail)[:260] if (detail and not ok) else ""))
 
 
@@ -142,7 +142,7 @@ check("an answered task is gone from My tasks", not ({e1, e2, e3} & {t.get("exec
 patch("hr", r3.get("id"), "CANCELLED", ok=False)   # REJECTED is final
 patch("hr", r2.get("id"), "CANCELLED")             # an approved request may be cancelled
 patch("hr", r2.get("id"), "APPROVED", ok=False)    # and cannot come back
-patch("emp", r1.get("id"), "CANCELLED", ok=False)  # employees cannot update
+patch("emp", r1.get("id"), "CANCELLED", ok=False)  # an employee cannot change a decided request
 
 # cancelling while pending: a later decision is ignored
 e4 = file_leave("LV4" + R, days=4, start="2026-12-20", end="2026-12-23")
@@ -270,6 +270,64 @@ print("INFO flow filing carrying another employee's login: HTTP", s, "stored emp
 check("a flow filing under another employee's login is refused and plants nothing", s in (400, 403, 422) and spoof.get("employeeId") != LOGIN2, (s, spoof, r))
 if isinstance(r, dict) and r.get("executionId"):
     call("appr", "POST", f"/api/tasks/{r.get('executionId')}/complete", {"stepName": "await-decision", "outcome": "REJECTED", "values": {"comment": "cleanup"}})
+
+# ---- REG-412: the sample grants the employee update too; the pack alone must still refuse a self-decision
+def stored(rid):
+    return call("hr", "GET", f"{P}leave_requests/{rid}")[1] or {}
+
+
+def change(who, rid, changes):
+    s, r = call(who, "PATCH", f"{P}leave_requests/{rid}", changes)
+    if s == 405:
+        s, r = call(who, "PUT", f"{P}leave_requests/{rid}", dict(stored(rid), **changes))
+    return s, r
+
+
+def blocked(name, who, rid, changes, codes=(403, 422)):
+    before = stored(rid)
+    s, r = change(who, rid, changes)
+    after = stored(rid)
+    same = all(before.get(k) == after.get(k) for k in ("status", "days", "endDate", "employeeId"))
+    check(name, s in codes and same and before.get("status"), (s, r, after))
+
+
+W = "OW" + R
+eW = file_leave(W, days=2, start="2027-04-05", end="2027-04-06", who="emp", name=ANN)
+wid = request(W).get("id")
+s, r = change("emp", wid, {"reason": "changed while pending"})
+check("control: emp may change their own PENDING request (the grant works)", s == 200 and stored(wid).get("reason") == "changed while pending", (s, r))
+blocked("emp cannot approve their own request", "emp", wid, {"status": "APPROVED"})
+blocked("emp cannot reject their own request", "emp", wid, {"status": "REJECTED"})
+blocked("emp cannot hand their request to another login", "emp", wid, {"employeeId": LOGIN2})
+blocked("emp2 cannot approve emp's request", "emp2", wid, {"status": "APPROVED"}, (403, 404))
+
+forged = {"requestId": wid, "status": "APPROVED", "comment": "me", "completedBy": "boss"}
+s, r = call("emp", "POST", "/api/flows/leave::ApplyLeaveDecision/execute", forged)
+check("emp cannot call the system decision flow directly", s in (400, 401, 403, 404, 422) and stored(wid).get("status") == "PENDING", (s, r, stored(wid)))
+s, r = call("emp", "POST", "/api/v1/events/publish", {"eventName": "leave::LeaveDecided", "payload": forged})
+check("emp cannot publish the decision event", s in (401, 403) and stored(wid).get("status") == "PENDING", (s, r, stored(wid)))
+
+decide("appr", eW, "APPROVED", comment="ok")
+done = stored(wid)
+check("the approver's decision is applied, with who decided", done.get("status") == "APPROVED" and done.get("decidedBy"), done)
+blocked("emp cannot stretch an APPROVED request", "emp", wid, {"endDate": "2027-04-30", "days": 26})
+blocked("emp cannot cancel an APPROVED request (HR does)", "emp", wid, {"status": "CANCELLED"})
+patch("hr", wid, "CANCELLED")
+
+W2 = "OX" + R
+file_leave(W2, days=1, start="2027-04-12", end="2027-04-12", who="emp", name=ANN)
+s, r = change("emp", request(W2).get("id"), {"status": "CANCELLED"})
+check("emp may cancel their own PENDING request", s == 200 and request(W2).get("status") == "CANCELLED", (s, r))
+
+# ---- REG-413: the comment on the task is optional; an approval without it must still be applied
+N = "ON" + R
+eN = file_leave(N, days=1, start="2027-04-19", end="2027-04-19", who="emp", name=ANN)
+s, r = call("appr", "POST", f"/api/tasks/{eN}/complete", {"stepName": "await-decision", "outcome": "APPROVED", "values": {}})
+applied = request(N)
+check("approving with the optional comment left blank applies the decision",
+      s == 200 and (r or {}).get("executionStatus") == "COMPLETED" and applied.get("status") == "APPROVED" and applied.get("decidedBy"),
+      (s, r, applied.get("status")))
+patch("hr", applied.get("id"), "CANCELLED")   # so the derived days below count only their own requests
 
 # derived days and the aggregate query, as an employee sees them (A and B are 2 approved days each)
 for who in ("hr", "emp", "emp2"):

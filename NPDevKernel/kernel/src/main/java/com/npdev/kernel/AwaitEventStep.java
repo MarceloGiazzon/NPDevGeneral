@@ -4,6 +4,7 @@ import com.npdev.kernel.events.EventEnvelope;
 import com.npdev.kernel.trace.FlowTraceMeta;
 import com.npdev.kernel.trace.StepTrace;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -142,13 +143,27 @@ final class AwaitEventStep {
             awaitRef = "awaitedEvent";
         }
         state.remove(FlowStateCodec.AWAIT_STATE_KEY);
-        state.put(awaitRef, awaited.payload());
+        Map<String, Object> received = withBlankTaskFields(awaited.payload(), step.getTaskFields());
+        state.put(awaitRef, received);
         state.put(awaitRef + "Envelope", awaited);
-        state.put("last", awaited.payload());
+        state.put("last", received);
         state.put("lastEvent", awaited);
         state.put("causationId", awaited.eventId());
         state.put(satisfiedKey, Boolean.TRUE);
         return null;
+    }
+
+    /**
+     * REG-413: an event drops its null values, so a task field the person left blank is simply absent from the payload,
+     * and a later {@code set} that reads it refused the whole write as an unknown path. Bind it as an explicit null.
+     */
+    static Map<String, Object> withBlankTaskFields(Map<String, Object> payload, List<String> taskFields) {
+        if (taskFields.isEmpty() || payload.keySet().containsAll(taskFields)) {
+            return payload;
+        }
+        Map<String, Object> filled = new LinkedHashMap<>(payload);
+        taskFields.forEach(field -> filled.putIfAbsent(field, null));
+        return filled;
     }
 
     /**

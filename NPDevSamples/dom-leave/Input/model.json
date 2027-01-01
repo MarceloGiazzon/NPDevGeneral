@@ -4,7 +4,7 @@
   "dslVersion": "3.0.0",
   "version": "1.0",
   "metadata": {
-    "purpose": "DOM-5: a consumer of the built-in leave pack. Binds its three logical roles to EMPLOYEE, LEAVE_APPROVER and HR_ADMIN and grants them the pack's concepts; probe/leave_probe.py files requests through the RequestLeave flow, decides them from My tasks and checks the rules, lifecycle and derived days."
+    "purpose": "DOM-5: a consumer of the built-in leave pack. Binds its three logical roles to EMPLOYEE, LEAVE_APPROVER and HR_ADMIN and grants them the pack's concepts; probe/leave_probe.py files requests through the RequestLeave flow, decides them from My tasks and checks the rules, lifecycle and derived days. EMPLOYEE is also granted update on purpose (more than the pack asks for), to prove the pack alone stops a person from deciding or changing a decided request."
   },
   "packs": [
     {
@@ -59,7 +59,8 @@
         ],
         "leave::LeaveRequest": [
           "read",
-          "create"
+          "create",
+          "update"
         ]
       },
       "grants": [

@@ -71,6 +71,7 @@ CATALOG_DIRECTIVE = (
     "no pack covers. A model that reuses packs is the complete model.")
 CATALOG_FULL_LIST_MAX = 12   # a catalog this small is shown whole; a bigger one is narrowed by the request
 CATALOG_PICK_MAX = 8
+CATALOG_COMMON_WORD_MIN = 3   # in a tiny catalog, a word must be in more packs than this to count as common
 _STOPWORDS = frozenset(
     "the and for with that this from have has are was were will can all any app apps into onto per their them they our "
     "your you out use used using need needs want make makes made create new one two its not but each every more most "
@@ -95,25 +96,34 @@ def _words(text: str) -> set[str]:
 
 
 def select_catalog_entries(entries: list[dict], ask: str, limit: int = CATALOG_PICK_MAX) -> list[dict]:
-    """The packs of `entries` that fit `ask`, best first, at most `limit`, plus the packs a chosen one needs (a pack's
-    own dependencies must be imported with it). Deterministic: a word of the request found in a pack's id weighs 3, in
-    a concept name 2, in its description or a role name 1; ties break on the id. [] when nothing matches."""
+    """The packs of `entries` that fit `ask`, best first, at most `limit`, plus every pack a chosen one needs, and what
+    that one needs in turn (a pack's dependencies must be imported with it). Deterministic: a word of the request found
+    in a pack's id weighs 3, in a concept name 2, in its description or a role name 1; ties break on the id. A word
+    that more than a quarter of the packs use ("manager", "keep", "never") tells none of them apart, so it counts only
+    in an id or a concept name (REG-414). [] when nothing matches."""
     wanted = _words(ask)
     if not wanted:
         return []
+    texts = [(entry,
+              _words(entry.get("pack")),
+              _words(" ".join(str(c) for c in entry.get("concepts") or [])),
+              _words(entry.get("description")),
+              _words(" ".join(str(r) for r in entry.get("roles") or []))) for entry in entries]
+    used_by: dict[str, int] = {}
+    for _entry, *parts in texts:
+        for word in wanted & set().union(*parts):
+            used_by[word] = used_by.get(word, 0) + 1
+    common = {w for w, count in used_by.items() if count > max(CATALOG_COMMON_WORD_MIN, len(entries) // 4)}
     scored = []
-    for entry in entries:
-        score = 0
-        score += 3 * len(wanted & _words(entry.get("pack")))
-        score += 2 * len(wanted & _words(" ".join(str(c) for c in entry.get("concepts") or [])))
-        score += len(wanted & _words(entry.get("description")))
-        score += len(wanted & _words(" ".join(str(r) for r in entry.get("roles") or [])))
+    for entry, in_id, in_concepts, in_description, in_roles in texts:
+        score = 3 * len(wanted & in_id) + 2 * len(wanted & in_concepts)
+        score += len((wanted - common) & in_description) + len((wanted - common) & in_roles)
         if score:
             scored.append((-score, str(entry["pack"]), entry))
     scored.sort(key=lambda item: item[:2])
     chosen = [entry for _score, _name, entry in scored[:limit]]
     by_id = {str(e["pack"]): e for e in entries}
-    for entry in list(chosen):
+    for entry in chosen:  # the list grows while it is walked, so a dependency's own dependencies come too
         for needed in entry.get("needs") or []:
             dependency = by_id.get(str(needed))
             if dependency is not None and dependency not in chosen:

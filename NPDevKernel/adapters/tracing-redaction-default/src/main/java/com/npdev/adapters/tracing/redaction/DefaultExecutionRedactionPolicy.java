@@ -40,7 +40,18 @@ public final class DefaultExecutionRedactionPolicy implements ExecutionRedaction
                 redactedState,
                 instance.waitingForEventName(),
                 instance.createdAtEpochMs(),
-                instance.updatedAtEpochMs()
+                instance.updatedAtEpochMs(),
+                instance.resumeAttemptCount(),
+                instance.lastResumeAtEpochMs(),
+                instance.lastResumeErrorCode(),
+                instance.nextEligibleResumeAtEpochMs(),
+                instance.lastProgressAtEpochMs(),
+                // REG-413: the failure itself is not data of a record. Its kind and code are shown to whoever may list
+                // executions; the message can quote a value, so only a debug role reads it.
+                instance.lastErrorKind(),
+                instance.lastErrorCode(),
+                hasDebugRole(requester) ? instance.lastErrorMessage() : null,
+                instance.failedAtEpochMs()
         );
     }
 

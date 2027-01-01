@@ -141,7 +141,13 @@
           status.textContent = NPDevI18n.t("shell.tasks.sending", "Sending...");
           shell.api.post("/api/tasks/" + encodeURIComponent(task.executionId) + "/complete", {
             stepName: detail.stepName, outcome: o.value, values: collect(form, detail.fields || [])
-          }).then(function () {
+          }).then(function (result) {
+            // REG-413: the answer is accepted before the flow runs; when the flow then fails, say so instead of
+            // dropping the task from the list as if all went well.
+            if (result && /^(FAILED|STUCK)/.test(result.executionStatus || "")) {
+              status.textContent = NPDevI18n.t("shell.tasks.nextStepFailed", "Your answer was sent, but the next step failed, so the record may not have changed. Ask an administrator to check the executions screen.");
+              return;
+            }
             load();
           }).catch(function (err) {
             status.textContent = (err.body && err.body.message) || err.message;

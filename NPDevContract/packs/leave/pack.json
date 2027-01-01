@@ -2,14 +2,15 @@
   "$schema": "../../schemas/pack.schema.json",
   "dslVersion": "3.0.0",
   "pack": "leave",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "namespace": "com.npdev.leave",
-  "description": "NPDev leave-request pack: leave types and leave requests decided by an approver. A person with the 'employee' role files a request through the RequestLeave flow; the flow first checks the request's rules (a request that breaks them never reaches an approver) and then puts a task on My tasks for anyone with the 'leaveApprover' role, who approves or rejects it with a comment (the same human-task pattern as the approvals pack); 'hrAdmin' maintains the leave types and may cancel. An employee sees only their own requests, and may file only under their own login (each request records the login of who filed it in employeeId, filled from the signed-in user, and the row rules compare it with the signed-in login); the leaveApprover and hrAdmin roles and ADMIN see every request. A request is PENDING, then APPROVED or REJECTED, and a PENDING or APPROVED request may be CANCELLED. How many days each employee has had approved is derived by a query, never typed in. A resumed flow applies the decision as the person who started it and without that person's roles, so the rules also admit the platform's trusted resume principal (role ADMIN). The three roles are logical: the importing app binds them with provides.roleBindings { \"employee\": ..., \"leaveApprover\": ..., \"hrAdmin\": ... } (composition refuses when one is unbound) and grants them on the pack's concepts in its own roles[]. The flow persists, so the importing app must also declare a persistence capability and bind it (and bind the eventBus): see the dom-leave sample.",
+  "description": "NPDev leave-request pack: leave types and leave requests decided by an approver. A person with the 'employee' role files a request through the RequestLeave flow; the flow first checks the request's rules (a request that breaks them never reaches an approver) and then puts a task on My tasks for anyone with the 'leaveApprover' role, who approves or rejects it with a comment (the same human-task pattern as the approvals pack); 'hrAdmin' maintains the leave types and may cancel. An employee sees only their own requests, and may file only under their own login (each request records the login of who filed it in employeeId, filled from the signed-in user, and the row rules compare it with the signed-in login); the leaveApprover and hrAdmin roles and ADMIN see every request. A request is PENDING, then APPROVED or REJECTED, and a PENDING or APPROVED request may be CANCELLED. How many days each employee has had approved is derived by a query, never typed in. Only a leaveApprover, hrAdmin or ADMIN may approve or reject; an employee who was also granted update may change their own request only while it is PENDING (or cancel it then), never a decided one. The decision taken on My tasks is applied by the system (ApplyLeaveDecision runs as system and cannot be called from outside), never with the requester's own rights. Grant the employee role read and create on LeaveRequest. The three roles are logical: the importing app binds them with provides.roleBindings { \"employee\": ..., \"leaveApprover\": ..., \"hrAdmin\": ... } (composition refuses when one is unbound) and grants them on the pack's concepts in its own roles[]. The flow persists, so the importing app must also declare a persistence capability and bind it (and bind the eventBus): see the dom-leave sample.",
   "category": "other",
   "author": "NPDev",
   "metadata": {
     "summary": "Handles time off. An employee asks for leave of a given type between two dates; an approver sees the request in their task list and approves or rejects it with a comment; HR can cancel a request. The days each employee has taken are always calculated from approved requests, never typed in.",
     "reviewNotes": [
+      "Only an approver or HR decides. Grant the employee role read and create on LeaveRequest; an employee can never approve or change a decided request. No leave balance is checked.",
       "There is no balance check: a request is accepted even when the employee has used up the leave type's yearly allowance, and the allowance is not reset each year. Say how balances accrue, carry over and expire.",
       "The number of days is typed in by the employee; it is not calculated from the two dates, and weekends and public holidays are not excluded. Say how days are counted.",
       "Any approver can decide any request: there is no link between an employee and their own manager. Say who approves whom and whether an approver may decide their own request.",
@@ -260,12 +261,14 @@
           {
             "from": "PENDING",
             "to": "APPROVED",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('leaveApprover')) || $user.roles.contains(role('hrAdmin'))",
             "event": "LeaveDecided",
             "actionLabel": "Approve"
           },
           {
             "from": "PENDING",
             "to": "REJECTED",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('leaveApprover')) || $user.roles.contains(role('hrAdmin'))",
             "event": "LeaveDecided",
             "actionLabel": "Reject"
           },
@@ -294,7 +297,7 @@
       ],
       "access": {
         "read": "$user.roles.contains('ADMIN') || $user.roles.contains(role('leaveApprover')) || $user.roles.contains(role('hrAdmin')) || $user.roles.contains(role('employee')) && employeeId == $user.id",
-        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('leaveApprover')) || $user.roles.contains(role('hrAdmin')) || $user.roles.contains(role('employee')) && employeeId == $user.id || $user.roles.contains(role('employee')) && employeeId == null"
+        "write": "$user.roles.contains('ADMIN') || $user.roles.contains(role('leaveApprover')) || $user.roles.contains(role('hrAdmin')) || $user.roles.contains(role('employee')) && employeeId == $user.id && (status == 'PENDING' || status == 'CANCELLED') || $user.roles.contains(role('employee')) && employeeId == null && status == 'PENDING'"
       }
     }
   ],
@@ -406,6 +409,7 @@
     },
     {
       "name": "ApplyLeaveDecision",
+      "runAs": "system",
       "description": "A human task answered from My tasks publishes LeaveDecided {requestId, status, comment, completedBy}; this moves the request to the chosen status and records who decided and why, unless the request already left PENDING (for example the employee's leave was cancelled meanwhile).",
       "expose": "internal",
       "steps": [

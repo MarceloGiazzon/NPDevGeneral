@@ -81,6 +81,7 @@
   "shell.tasks.colCurrent": "Current",
   "shell.tasks.colProposed": "Proposed",
   "shell.tasks.sending": "Sending...",
+  "shell.tasks.nextStepFailed": "Your answer was sent, but the next step failed, so the record may not have changed. Ask an administrator to check the executions screen.",
   "shell.ops.cancel": "Cancel",
   "shell.ops.cancelConfirm": "Cancel this execution for good? An awaited event will no longer resume it.",
   "shell.ops.unstick": "Unstick",

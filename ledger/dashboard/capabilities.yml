@@ -30,7 +30,7 @@ facets:
       - {id: pr-readme, title: GitHub README, exists: present, evidence: [README.md]}
       - {id: pr-manifesto, title: Manifesto, exists: partial, evidence: [docs/PROJECT_POSTURE.md]}
       - {id: pr-docs, title: Docs, exists: present, evidence: [docs/README.md, docs/GETTING_STARTED.md]}
-      - {id: pr-site, title: Site, exists: partial, evidence: [NPDevCli/npdev_pack_site.py, ledger/items/REG-370.yml]}
+      - {id: pr-site, title: Site, exists: partial, evidence: [NPDevCli/npdev_pack_site.py, NPDevCli/tests/test_pack_scrub.py]}
       - {id: pr-start, title: Start page, exists: partial, evidence: [docs/GETTING_STARTED.md, NPDevManager/ui/home.js]}
       - {id: pr-media, title: Media, exists: absent, evidence: []}
       - {id: pr-whys, title: Whys, titlePt: Porquês, exists: partial, evidence: [README.md, docs/AUTHORING_WITH_AI.md], subtitle: "Partial: the arguments exist, spread over three documents", subtitlePt: "Parcial: os argumentos existem, espalhados em três documentos"}
