@@ -1,0 +1,15 @@
+id: REG-413
+title: "Approving a task without the optional comment looks done and the request stays pending"
+type: BUG
+severity: HIGH
+status: OPEN
+opened: 2027-01-01
+verification: VERIFIED_LIVE
+source: an app built by an external AI with the packs, 2027-01-01.
+surface: kernel/flows
+actor: ai
+detail: |
+  In "My tasks" the approver approves without a comment: the task disappears, no error is shown and the record
+  stays PENDING. With a comment it works. Probable cause, deduced and not read from a message: the step that
+  applies the decision fails on the missing `$input.comment`.
+  Done when: approving without a comment applies the decision, or the screen says why it did not, with a test.

@@ -1,0 +1,17 @@
+id: REG-412
+title: "Published pack `leave` 3.0.0 lets a person approve their own leave request"
+type: BUG
+severity: HIGH
+status: OPEN
+opened: 2027-01-01
+verification: VERIFIED_LIVE
+source: an app built by an external AI with the packs, 2027-01-01.
+surface: packs/leave
+actor: ai
+detail: |
+  A requester given write access, as the pack card says, moves their row from PENDING to APPROVED and changes the
+  approved dates: the transitions have no guard and the write rule lets the owner write the row. The sample app
+  grants the requester only read and create, and the card does not say that this matters.
+  A tested patch is in the evidence folder (scratch AIAPP, leave-self-approval): only an approver decides, the
+  requester writes only a PENDING or CANCELLED row, and the decision step runs as system.
+  Left: apply it, add a behaviour test, fix the card. Publishing leave 3.0.1 is the owner's.

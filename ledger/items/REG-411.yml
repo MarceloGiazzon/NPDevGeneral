@@ -1,0 +1,17 @@
+id: REG-411
+title: "`npdev upgrade --package` never starts the app, so a package that fails to start is reported as done"
+type: BUG
+severity: MEDIUM
+status: OPEN
+opened: 2027-01-01
+verification: VERIFIED_LIVE
+source: proof of the package upgrade on a real app, 2027-01-01.
+surface: npdev-cli
+actor: owner
+detail: |
+  A normal upgrade and one killed in the middle kept the data and recovered. A package that cannot start is
+  installed, reported `ok: true` and not put back; the printed manual way back works. `upgrade --app` starts the
+  app, checks its health and rolls back by itself. A package of another app is also accepted.
+  Decision (owner): should `--package` start the app too? On a server managed by a service that may be unwanted.
+  Done when: a package that cannot start is detected or the command says it did not check, and another app's
+  package is refused.
