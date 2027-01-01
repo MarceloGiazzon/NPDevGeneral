@@ -30,7 +30,7 @@ def label_of(node: dict, fallback: str) -> str:
 
 def roles_in(expression: str) -> list[str]:
     """Role names an access predicate admits: logical tokens and literal role names, ADMIN last."""
-    found = ROLE_TOKEN.findall(expression or "")
+    found = list(dict.fromkeys(ROLE_TOKEN.findall(expression or "")))   # a rule may name one role in two clauses
     for literal in re.findall(r"roles\.contains\('([^']+)'\)", expression or ""):
         if literal not in found:
             found.append(literal)
@@ -256,6 +256,7 @@ def who_kind(expression) -> tuple[str, list[str]]:
 
 def _who_en(kind: str, roles: list[str]) -> str:
     return {"anyone": "anyone signed in", "nobody": "nobody", "rule": "only the people a rule allows",
+            "platform": "nobody (the platform keeps it)",
             "owner": "whoever owns each record", "roles": _words(roles),
             "roles+owner": f"{_words(roles)} and whoever owns each record"}[kind]
 
@@ -307,6 +308,8 @@ def plain_preview(pack: dict, base: dict | None = None, gate: dict | None = None
                            fields_part=f" ({fields_text})" if fields else "", fields_text=fields_text, fields_shown=shown, fields_more=more))
         access = concept.get("access") or {}
         (read_kind, read_roles), (write_kind, write_roles) = who_kind(access.get("read")), who_kind(access.get("write"))
+        if concept.get("system") is True:   # refused to every role at run time, whatever the rules say
+            (read_kind, read_roles), (write_kind, write_roles) = ("platform", []), ("platform", [])
         lines.append(_line("PACK_ACCESS", f"{label}: seen by {_who_en(read_kind, read_roles)}; changed by {_who_en(write_kind, write_roles)}.",
                            label=label, read_kind=read_kind, read_roles=read_roles, write_kind=write_kind, write_roles=write_roles))
         # REG-364: access.delete is its own rule; said only when the pack declares one (absent, a delete follows the write rule)

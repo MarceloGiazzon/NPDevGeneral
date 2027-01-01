@@ -65,7 +65,8 @@ SENSITIVE_PT = {"marked as sensitive": "marcado como sensível", "no longer mark
 PACK_CHANGE_PT = {"ADDITIVE": "algo novo", "BREAKING": "algo removido ou mudado em que os apps podem se apoiar", "PATCH": "um ajuste pequeno"}
 PACK_KIND_PT = {"ADDITIVE": "Novidade", "BREAKING": "Atenção, pode quebrar apps", "PATCH": "Ajuste"}
 PACK_WHO_PT = {"anyone": "qualquer pessoa conectada", "nobody": "ninguém",
-               "rule": "quem uma regra permite", "owner": "quem é dono de cada registro"}
+               "rule": "quem uma regra permite", "owner": "quem é dono de cada registro",
+               "platform": "ninguém (só a plataforma usa)"}
 
 # Every preview line and warning, by the CLI's own code / family. Same placeholders as the English templates.
 TEMPLATES_PT = {

@@ -226,6 +226,23 @@ class IngestPackTests(EngineCase):
         self.assertIn("excluído por ADMIN.", portuguese)
         self.assertNotIn("removed by", portuguese)
 
+    def test_the_plain_preview_names_a_role_once_and_a_system_concept_as_the_platforms_own(self):
+        """A rule with one role in two clauses said it twice; a `system` concept said "changed by anyone signed in"."""
+        import copy
+        import npdev_pack_sheet as sheet
+        import npdev_relay_preview_pt as pt
+
+        pack = copy.deepcopy(GOOD)
+        concept = pack["concepts"][0]
+        concept["access"] = {"write": "$user.roles.contains(role('clerk')) && a == 1 || $user.roles.contains(role('clerk')) && b == 2"}
+        english = " ".join(sheet.plain_preview(copy.deepcopy(pack))["sentences"])
+        self.assertIn("changed by clerk.", english)
+        concept["system"] = True
+        preview = sheet.plain_preview(pack)
+        self.assertIn("seen by nobody (the platform keeps it); changed by nobody (the platform keeps it).",
+                      " ".join(preview["sentences"]))
+        self.assertIn("ninguém (só a plataforma usa)", " ".join(pt.localize_preview(preview, "Portuguese (Brazil)")["sentences"]))
+
 
     def test_the_plain_preview_counts_value_types_and_names_a_retired_part_in_both_languages(self):
         """A part made only of value types (cep, pix-key) is not "nothing"; a tombstone (user@2.0.0) says it is retired."""
