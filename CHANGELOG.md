@@ -4,6 +4,19 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+## [beta1.25] - 2026-12-31
+
+Two fixes that protect data, and the model validator without Java. After a person's data was anonymised, a screen or an API client that had read the record before could still save the old values back: if you use "Anonymise personal data", update NPDev, then regenerate, rebuild and redeploy the application. And building an app again deleted its database dumps in `backups/` and its `.env` files: update NPDev before you build an app again.
+
+### Behavior changes
+
+Upgrading from beta1.24: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`. From beta1.22 or earlier, also do step 4 of the beta1.23 section below.
+
+- A `$ref` path is now judged the same way on every operating system: one that starts with `/`, `\` or a drive letter, or holds `< > : " | ? *`, is refused on Linux and macOS too.
+- The built-in pack `helpdesk` is 4.0.0: a model that requires it at `^3` needs `^4`.
+
+Listed in `BREAKING.md`.
+
 ### Added
 
 - Added: the model validator for JavaScript (Node and browsers) and Python, generated from the Java one, with the same answers. It reads models split into files, packs and `npdev.lock`. Not published to npm or PyPI yet; see `NPDevContract/portable-validator/README.md`.
@@ -17,7 +30,6 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 ### Changed
 
 - Changed: a model file that is not valid JSON now gets a message that says what was found, at which line and column, and what belongs there, instead of the JSON library's text.
-- Changed: a `$ref` path is judged the same way on every operating system: one that starts with `/`, `\` or a drive letter, or holds `< > : " | ? *`, is now refused on Linux and macOS too.
 - Changed: the message for a regular expression that cannot be read shows the expression, without Java's reason and position.
 
 ### Fixed

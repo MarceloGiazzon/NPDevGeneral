@@ -568,7 +568,7 @@ sections:
       format* version, unrelated to any of the above. It went from `1.0.0` to `3.0.0` in November 2026, and
       `1.0.0` is refused since then (`BREAKING.md`).
 
-      The latest tag as of this writing is `beta1.24` (published 2026-12-30); `main` moves continuously between
+      The latest tag as of this writing is `beta1.25` (published 2026-12-31); `main` moves continuously between
       tags, so a tag is a point-in-time cut, not a live mirror of `HEAD` — check
       `git tag --sort=-creatordate` for the current one rather than trusting a number written into this
       file. (`beta1.5` and `beta1.6` each accumulated drift against `main` before being superseded; the
