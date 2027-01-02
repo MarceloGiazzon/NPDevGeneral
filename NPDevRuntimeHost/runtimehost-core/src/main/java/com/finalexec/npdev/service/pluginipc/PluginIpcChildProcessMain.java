@@ -48,6 +48,8 @@ public final class PluginIpcChildProcessMain {
         // plugin reads it today, and the wire protocol already owns it exclusively in both directions.
         PrintStream wireOut = new PrintStream(new FileOutputStream(FileDescriptor.out), true);
         System.setOut(System.err);
+        // B30: an extension's XML parser must not read the files and addresses a document names.
+        PluginSafeDocumentBuilderFactory.install();
         if (args.length == 0) {
             new PluginIpcChildRuntime(System.in, wireOut)
                     .runUntilClosed((invoke, callbackClient) ->

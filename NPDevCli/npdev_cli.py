@@ -3578,6 +3578,11 @@ def run_app(args: argparse.Namespace) -> dict:
                 ))
                 result["logExcerpt"] = _log_excerpt(gen_output)
                 return result
+            import dev_loop  # local import, as elsewhere
+
+            warning = dev_loop.extension_java_warning(gen_output)
+            if warning:  # the generator's output was captured, so its warning would be lost (B30)
+                print(warning, file=sys.stderr)
 
             # --- BUILD ---------------------------------------------------------------------
             result["phase"] = "BUILD"

@@ -329,7 +329,8 @@ async function studioRebuild() {
   btn.disabled = true;
   studioStatus("regenerating...", null);
   try {
-    await studioInvoke("generate_app_from_model", { appDir: studioAppDir });
+    document.getElementById("studio-extension-java").hidden =
+      !(await studioInvoke("generate_app_from_model", { appDir: studioAppDir }));
   } catch (error) {
     studioStatus(`regenerate failed: ${error}`, "err");
     btn.disabled = false;
@@ -442,7 +443,10 @@ function studioDescribeChange() {
 
 function initStudio() {
   document.getElementById("studio-describe-go").addEventListener("click", studioDescribeChange);
-  document.getElementById("studio-app-picker").addEventListener("change", studioLoadApp);
+  document.getElementById("studio-app-picker").addEventListener("change", () => {
+    document.getElementById("studio-extension-java").hidden = true; // it was about the app picked before
+    studioLoadApp();
+  });
   document.getElementById("studio-refresh").addEventListener("click", async () => {
     await studioRefreshAppPicker();
     if (studioCurrentAppDir()) await studioLoadApp();

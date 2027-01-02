@@ -347,6 +347,7 @@
           <button type="button" id="new-app-guide-btn" hidden>What to try first</button>
           <p id="new-app-status" class="status-line" role="status" aria-live="polite"></p>
         </div>
+        <p id="new-app-extension-java" class="engine-warning" role="status" hidden>This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.</p>
         <p id="new-app-progress" class="app-stage" hidden><span class="stage-name" role="status" aria-live="polite"></span> <span class="stage-time"></span></p>
       </form>
     </section>
@@ -371,6 +372,7 @@
       <p id="run-first-admin" hidden><span>This app asks for a username and password. The first ones are in a file on this computer.</span> <button id="run-first-admin-btn">Show me the file</button></p>
       <p class="field-hint">The first start can take a minute or two while NPDev builds the app. After that, saving a change updates the running app by itself.</p>
       <div id="run-banner" class="run-banner" role="status" aria-live="polite" hidden></div>
+      <p id="run-extension-java" class="engine-warning" role="status" hidden>This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.</p>
 
       <details class="run-advanced">
         <summary>Advanced: app folder, port, database and log</summary>
@@ -754,6 +756,7 @@
         <div class="ba-step-body" id="browserai-body-5">
           <p class="ba-progress" id="browserai-progress" role="status" aria-live="polite" tabindex="-1"></p>
           <p class="ba-note" id="browserai-launch" role="status" aria-live="polite"></p>
+          <p id="browserai-extension-java" class="engine-warning" role="status" hidden>This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.</p>
           <details class="ba-details" id="browserai-launch-details" hidden>
             <summary>See what happened</summary>
             <pre id="browserai-launch-prose" translate="no"></pre>
@@ -929,6 +932,7 @@
           </label>
           <span class="subtitle" id="prompter-apply-status" style="margin-left:auto">—</span>
         </div>
+        <p id="prompter-extension-java" class="engine-warning" role="status" hidden>This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.</p>
       </div>
     </section>
 
@@ -1452,6 +1456,7 @@
           <button type="button" class="btn ghost" id="studio-refresh">&#8635; Reload</button>
           <span id="studio-status" class="status-line"></span>
         </div>
+        <p id="studio-extension-java" class="engine-warning" role="status" hidden>This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.</p>
 
         <div class="studio-columns">
           <div class="studio-pane">

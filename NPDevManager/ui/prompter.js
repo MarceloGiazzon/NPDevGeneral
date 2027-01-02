@@ -529,6 +529,7 @@ function renderLoopEvent(payload) {
     loopLog(`  applied to model.json`);
   } else if (kind === "generate-done") {
     loopLog(`  generated`);
+    document.getElementById("prompter-extension-java").hidden = !payload.extensionJavaWithoutSandbox;
   } else if (kind === "ops-line") {
     if (payload.raw && payload.raw.text) loopLog(`  build: ${payload.raw.text}`);
   } else if (kind === "build-done") {
@@ -1023,7 +1024,8 @@ async function applyPrompterModel() {
 
     if (document.getElementById("prompter-build-after-apply").checked) {
       applyStatus.textContent += " -- regenerating…";
-      await pInvoke("generate_app_from_model", { appDir: prompterState.appDir });
+      document.getElementById("prompter-extension-java").hidden =
+        !(await pInvoke("generate_app_from_model", { appDir: prompterState.appDir }));
       applyStatus.textContent += " -- building…";
       await pInvoke("run_ops_script", { appDir: prompterState.appDir, script: "build-finalapp" });
       // build-finalapp streams `ops-event`, which only the Monitor screen listens for -- jump there
@@ -1048,6 +1050,7 @@ function initPrompter() {
     await refreshPrompterApps();
   });
   document.getElementById("prompter-app").addEventListener("change", async (e) => {
+    document.getElementById("prompter-extension-java").hidden = true; // it was about the app picked before
     prompterState.appDir = e.target.value;
     // A validated candidate is scoped to the app it was checked against.
     prompterState.validatedCandidate = null;

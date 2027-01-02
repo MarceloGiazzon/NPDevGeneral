@@ -8,6 +8,7 @@ import com.npdev.dsl.v1.settings.SettingResolver;
 import com.npdev.dsl.v1.settings.SettingStore;
 import com.npdev.dsl.v1.settings.SettingTarget;
 import com.npdev.generator.emitters.BusinessUiEmitter;
+import com.npdev.generator.emitters.ExtensionContainmentWarning;
 import com.npdev.generator.emitters.SeedFilesEmitter;
 import com.npdev.generator.emitters.CompanionPagesMenuEmitter;
 import com.npdev.generator.emitters.AgentLinkPageEmitter;
@@ -542,6 +543,10 @@ public final class GeneratorFacade {
         // production path) now runs after every emission -- the model is the durable truth,
         // generated Java must stay thin glue over it, never hardcode adapter/plugin selection.
         new GeneratedProjectionGuard().assertThinProjection(outRoot);
+
+        // B30: last, because plugin mounts, conversion hooks and flow classes each write their class list along the way.
+        ExtensionContainmentWarning.forGeneratedApp(outRoot, System.getProperty("os.name"))
+                .ifPresent(System.out::println);
     }
 
     /**

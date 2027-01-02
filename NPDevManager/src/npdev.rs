@@ -641,7 +641,12 @@ pub async fn run_init(
     parse_single_json(&output.stdout, &output.stderr, "init")
 }
 
+/// The stable text of the generator's warning that the app's extension Java runs here without an operating-system block
+/// (B30). Twin of `ExtensionContainmentWarning.MARKER` in the generator; `npdev dev` turns it into an event itself.
+const EXTENSION_JAVA_WARNING_MARKER: &str = "B30:extension_java_without_os_sandbox";
+
 /// Generate an app's code from its model -- the step that WRITES the `_ops` toolbox.
+/// `true` when the generator warned that the app has extension Java and this operating system does not block it.
 ///
 /// Used by `--selftest` (not by a screen): the five database operations read
 /// `_ops/resolved-db-plan.json`, which does not exist until an app has been generated, so a harness
@@ -656,7 +661,7 @@ pub async fn run_generate_app(
     model: &str,
     config: &str,
     output: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let output_result = build_command(
         python_exe,
         npdev_cli,
@@ -673,7 +678,7 @@ pub async fn run_generate_app(
         return Err(format!("npdev generate app failed: {}",
                            if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() }));
     }
-    Ok(())
+    Ok(String::from_utf8_lossy(&output_result.stdout).contains(EXTENSION_JAVA_WARNING_MARKER))
 }
 
 /// Validate a candidate model.json against the real DSL validator (`npdev validate model`, which

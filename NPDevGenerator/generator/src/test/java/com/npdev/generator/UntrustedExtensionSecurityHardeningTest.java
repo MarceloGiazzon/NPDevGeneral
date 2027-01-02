@@ -336,14 +336,12 @@ class UntrustedExtensionSecurityHardeningTest {
     }
 
     /**
-     * Rung 4 / S6b (owner, 2026-12-10): a flow class is admitted by the plugin source policy, which looks for ESCAPES, not for names. The
-     * old policy refused every import outside a list of seven; that list is gone (the browser-AI relay keeps its own as a paste-time check).
-     * So a wildcard and a third-party import are no longer refused AT GENERATION -- a third-party class that is not on the worker's reduced
-     * classpath fails when the app compiles, and what the class does is held by the bytecode gate and the sandbox. Pinned here so the change
-     * is visible, each acceptance beside a refusal that differs in exactly the escape.
+     * 2027-01 (beta decision 2): what an extension names has to be on the platform's list of classes. A wildcard import of a
+     * JDK package stays legal, since what is used through it is checked name by name; a class of a library that is not on the
+     * list is refused at generation. Each acceptance sits beside a refusal that differs in exactly one name.
      */
     @Test
-    void importsAreNotAListAnyMoreOnlyEscapesAreRefused() throws Exception {
+    void aWildcardImportIsAcceptedAndAClassNobodyListedIsNot() throws Exception {
         assertProcedureAccepted("wildcard-import-now-accepted", """
                 import java.util.*;
 
@@ -353,7 +351,8 @@ class UntrustedExtensionSecurityHardeningTest {
                     }
                 }
                 """);
-        assertProcedureAccepted("third-party-import-now-accepted", """
+        // 2027-01: what an extension may import is a list again, of classes this time
+        assertProcedureRejectedNaming("third-party-import-refused", """
                 import java.util.Map;
                 import org.example.NotAnEscape;
 
@@ -362,7 +361,7 @@ class UntrustedExtensionSecurityHardeningTest {
                         return Map.of();
                     }
                 }
-                """);
+                """, "org.example.NotAnEscape");
         // controls: the same shape with an escape import is still refused, and the message names that import
         assertProcedureRejectedNaming("network-import-still-refused", """
                 import java.util.Map;

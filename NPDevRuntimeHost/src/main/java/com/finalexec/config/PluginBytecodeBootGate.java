@@ -2,6 +2,7 @@ package com.finalexec.config;
 
 import com.finalexec.boundary.BoundaryBootException;
 import com.finalexec.boundary.BoundaryViolation;
+import com.npdev.kernel.security.ExtensionAllowList;
 import com.npdev.kernel.security.UntrustedExtensionBytecodeInspector;
 import org.springframework.beans.factory.InitializingBean;
 
@@ -15,9 +16,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -92,21 +96,37 @@ public final class PluginBytecodeBootGate implements InitializingBean {
     }
 
     List<String> scan() {
-        List<String> listedClasses = new ArrayList<>(readOwnedClasses(PLUGIN_OWNED_CLASSES_RESOURCE));
+        List<String> pluginClasses = readOwnedClasses(PLUGIN_OWNED_CLASSES_RESOURCE);
+        List<String> listedClasses = new ArrayList<>(pluginClasses);
         listedClasses.addAll(readOwnedClasses(TRUSTED_OWNED_CLASSES_RESOURCE));
         if (listedClasses.isEmpty()) {
             return List.of();
         }
         UntrustedExtensionBytecodeInspector inspector = new UntrustedExtensionBytecodeInspector();
+        // The extensions' own classes: every class of this list is inspected here, so each may name the others.
+        Set<String> ownClasses = listedClasses.stream()
+                .map(listed -> listed.endsWith(".class") ? listed.substring(0, listed.length() - ".class".length()) : listed)
+                .collect(Collectors.toUnmodifiableSet());
         List<String> violations = new ArrayList<>();
+        for (String pluginClass : pluginClasses) {
+            // the package the generator writes a flow's class and its own code into
+            if (pluginClass.startsWith(ExtensionAllowList.FLOW_PACKAGE_PREFIX)) {
+                violations.add(pluginClass + ": a plugin class may not sit in the generator's flow package");
+            }
+        }
         for (String listedClass : listedClasses) {
             for (String resourcePath : resolveCompiledClassResources(listedClass)) {
+                if (existsTwice(resourcePath)) {
+                    // it replaces, or is replaced by, a class of a library: whichever loads first is not what was meant
+                    violations.add(resourcePath + ": the same class is on the classpath twice -- declare the extension's"
+                            + " class in a package of its own");
+                }
                 try (InputStream in = classLoader.getResourceAsStream(resourcePath)) {
                     if (in == null) {
                         LOG.warning("Owned class listed in " + PLUGIN_OWNED_CLASSES_RESOURCE + " / " + TRUSTED_OWNED_CLASSES_RESOURCE + " is not on the classpath: " + resourcePath);
                         continue;
                     }
-                    UntrustedExtensionBytecodeInspector.BytecodeInspectionResult result = inspector.inspect(in, resourcePath);
+                    UntrustedExtensionBytecodeInspector.BytecodeInspectionResult result = inspector.inspect(in, resourcePath, ownClasses);
                     if (!result.passed()) {
                         for (String violation : result.violations()) {
                             violations.add(resourcePath + ": " + violation);
@@ -118,6 +138,17 @@ public final class PluginBytecodeBootGate implements InitializingBean {
             }
         }
         return List.copyOf(violations);
+    }
+
+    private boolean existsTwice(String resourcePath) {
+        try {
+            return Collections.list(classLoader.getResources(resourcePath)).stream()
+                    .map(URL::toString)
+                    .distinct()
+                    .count() > 1;
+        } catch (IOException ex) {
+            throw new IllegalStateException("Unable to look up " + resourcePath, ex);
+        }
     }
 
     private List<String> readOwnedClasses(String resource) {

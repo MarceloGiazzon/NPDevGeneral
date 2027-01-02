@@ -1,6 +1,8 @@
 package com.npdev.generator.emitters.pluginsource.policy;
 
+import com.npdev.kernel.security.ExtensionRefusalHints;
 import com.npdev.kernel.security.UntrustedExtensionBytecodeInspector;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -52,25 +54,25 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
     public Void visitImport(ImportTree node, Void unused) {
         String qualified = node.getQualifiedIdentifier().toString();
         if (node.isStatic()) {
-            if (isForbiddenSystemMethod(qualified)) {
-                violations.add("forbidden static import " + qualified);
+            if (isForbiddenStaticImport(qualified)) {
+                violations.add(refusal("forbidden static import " + qualified, qualified));
             }
             return super.visitImport(node, unused);
         }
         if (qualified.endsWith(".*")) {
             for (String prefix : FORBIDDEN_IMPORT_PREFIXES) {
                 if (qualified.startsWith(prefix)) {
-                    violations.add("forbidden wildcard import " + qualified);
+                    violations.add(refusal("forbidden wildcard import " + qualified, qualified));
                 }
             }
             return super.visitImport(node, unused);
         }
         if (FORBIDDEN_IMPORTS.contains(qualified)) {
-            violations.add("forbidden import " + qualified);
+            violations.add(refusal("forbidden import " + qualified, qualified));
         }
         for (String prefix : FORBIDDEN_IMPORT_PREFIXES) {
             if (qualified.startsWith(prefix) && !isExemptImport(qualified, prefix)) {
-                violations.add("forbidden import " + qualified);
+                violations.add(refusal("forbidden import " + qualified, qualified));
             }
         }
         return super.visitImport(node, unused);
@@ -80,7 +82,7 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
     public Void visitIdentifier(IdentifierTree node, Void unused) {
         String name = node.getName().toString();
         if (FORBIDDEN_IDENTIFIERS.contains(name) || (flowClass && FLOW_CLASS_EXTRA_IDENTIFIERS.contains(name))) {
-            violations.add("forbidden identifier " + name);
+            violations.add(refusal("forbidden identifier " + name, qualifiedNameOf(name)));
         }
         return super.visitIdentifier(node, unused);
     }
@@ -89,11 +91,12 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
     public Void visitMemberSelect(MemberSelectTree node, Void unused) {
         String selected = node.toString();
         if (isForbiddenQualifiedUse(selected)) {
-            violations.add("forbidden qualified use " + selected);
+            violations.add(refusal("forbidden qualified use " + selected, selected));
         }
         if (isForbiddenSystemMethod(selected)) {
-            violations.add("forbidden method call " + selected);
+            violations.add(refusal("forbidden method call " + selected, "java.lang.System"));
         }
+        checkMember(node, selected);
         // STATIC access on the java.lang.Class type (Class.forName / Class.newInstance / any
         // Class.* static reflection) is the canonical reflective-loading escape. Identifiers
         // named "Class" in TYPE positions (Class<?> params, generic bounds) are NOT flagged --
@@ -107,7 +110,7 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
             violations.add("forbidden reflective access " + selected);
         }
         else if (FORBIDDEN_IDENTIFIERS.contains(node.getIdentifier().toString())) {
-            violations.add("forbidden member " + node.getIdentifier());
+            violations.add(refusal("forbidden member " + node.getIdentifier(), qualifiedNameOf(node.getIdentifier().toString())));
         }
         if (flowClass) {
             if (node.getIdentifier().contentEquals("class")) {
@@ -124,11 +127,20 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
     @Override
     public Void visitNewClass(NewClassTree node, Void unused) {
         String type = node.getIdentifier().toString();
-        if (FORBIDDEN_IDENTIFIERS.contains(type) || isForbiddenQualifiedUse(type)
+        if (FORBIDDEN_IDENTIFIERS.contains(type) || isForbiddenQualifiedUse(type) || isForbiddenConstruction(type)
                 || (flowClass && FLOW_CLASS_EXTRA_IDENTIFIERS.contains(type))) {
-            violations.add("forbidden constructor " + type);
+            violations.add(refusal("forbidden constructor " + type, qualifiedNameOf(type)));
         }
         return super.visitNewClass(node, unused);
+    }
+
+    @Override
+    public Void visitClass(ClassTree node, Void unused) {
+        if (node.getExtendsClause() != null && isForbiddenConstruction(node.getExtendsClause().toString())) {
+            violations.add(refusal("forbidden superclass " + node.getExtendsClause(),
+                    qualifiedNameOf(node.getExtendsClause().toString())));
+        }
+        return super.visitClass(node, unused);
     }
 
     @Override
@@ -144,7 +156,8 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
     public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
         String select = node.getMethodSelect().toString();
         if (isForbiddenSystemMethod(select) || isForbiddenQualifiedUse(select)) {
-            violations.add("forbidden method call " + select);
+            violations.add(refusal("forbidden method call " + select,
+                    isForbiddenSystemMethod(select) ? "java.lang.System" : select));
         }
         else if (flowClass && FLOW_CLASS_REFLECTIVE_METHOD_NAMES.contains(simpleMethodName(select))) {
             // Name-based, qualifier-independent: catches the bare getClass() (implicit this), a chain such as
@@ -152,6 +165,63 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
             violations.add("forbidden method call " + select);
         }
         return super.visitMethodInvocation(node, unused);
+    }
+
+    /** A member of {@code java.lang.System} outside the short list, or a member refused on a usable class. */
+    private void checkMember(MemberSelectTree node, String selected) {
+        String qualifier = node.getExpression().toString();
+        String name = node.getIdentifier().toString();
+        if (isSystem(qualifier) && !name.equals("class") && !name.equals("*")
+                && !UntrustedExtensionBytecodeInspector.ALLOWED_SYSTEM_MEMBERS.contains(name)) {
+            violations.add(refusal("forbidden method call System." + name, "java.lang.System"));
+        }
+        if (isForbiddenMember(qualifier, name)) {
+            violations.add("forbidden method call " + selected + " -- "
+                    + ExtensionRefusalHints.forMember("java/lang/" + simpleMethodName(qualifier), name));
+        }
+    }
+
+    private static boolean isSystem(String qualifier) {
+        return qualifier.equals("System") || qualifier.equals("java.lang.System");
+    }
+
+    private static boolean isForbiddenMember(String qualifier, String name) {
+        String owner = qualifier.startsWith("java.lang.") ? qualifier.substring("java.lang.".length()) : qualifier;
+        return UntrustedExtensionBytecodeInspector.FORBIDDEN_MEMBERS.contains("java/lang/" + owner + "." + name);
+    }
+
+    private static boolean isForbiddenConstruction(String type) {
+        for (String owner : UntrustedExtensionBytecodeInspector.FORBIDDEN_CONSTRUCTIONS) {
+            String dotted = owner.replace('/', '.');
+            if (type.equals(dotted) || type.equals(dotted.substring(dotted.lastIndexOf('.') + 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isForbiddenStaticImport(String qualified) {
+        int dot = qualified.lastIndexOf('.');
+        String owner = qualified.substring(0, Math.max(dot, 0));
+        String member = qualified.substring(dot + 1);
+        if (isSystem(owner)) {
+            return !UntrustedExtensionBytecodeInspector.ALLOWED_SYSTEM_MEMBERS.contains(member);
+        }
+        return isForbiddenMember(owner, member) || FORBIDDEN_IMPORTS.contains(owner) || isForbiddenQualifiedUse(owner + ".");
+    }
+
+    /** The class a refused text is about, as far as the source alone says it, so the message can offer a way forward. */
+    private static String qualifiedNameOf(String simpleName) {
+        for (String owner : FORBIDDEN_IMPORTS) {
+            if (owner.endsWith("." + simpleName)) {
+                return owner;
+            }
+        }
+        return WELL_KNOWN_ESCAPES.getOrDefault(simpleName, simpleName);
+    }
+
+    private static String refusal(String what, String dottedClass) {
+        return what + " -- " + ExtensionRefusalHints.forClass(dottedClass.replace('.', '/'));
     }
 
     private static String simpleMethodName(String select) {
@@ -262,7 +332,7 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
 
     /** Single-type imports refused outright -- derived from the kernel inspector's exact owners. */
     public static final Set<String> FORBIDDEN_IMPORTS = UntrustedExtensionBytecodeInspector.FORBIDDEN_OWNERS.stream()
-            .map(owner -> owner.replace('/', '.'))
+            .map(owner -> owner.replace('/', '.').replace('$', '.'))
             .collect(Collectors.toUnmodifiableSet());
 
     /** Member-select forms of the refused {@code java.lang.System} methods. */
@@ -280,6 +350,8 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
             "Runtime",
             "Process",
             "ProcessBuilder",
+            "ProcessHandle",
+            "Formatter",
             // NOT "Class": Class<?> appears legitimately in generic TYPE positions, which erase to
             // Object and compile no java/lang/Class owner reference (the bytecode gate agrees).
             // TRUE reflective loading (Class.forName / any static Class.* access) is refused by
@@ -320,5 +392,23 @@ public final class PluginJavaSourcePolicyVisitor extends TreeScanner<Void, Void>
             "MethodHandles",
             "ScriptEngine",
             "ScriptEngineManager"
+    );
+
+    /** Where the well-known simple names above come from, for the classes the exact-owner list does not hold. */
+    private static final Map<String, String> WELL_KNOWN_ESCAPES = Map.ofEntries(
+            Map.entry("File", "java.io.File"),
+            Map.entry("Files", "java.nio.file.Files"),
+            Map.entry("Path", "java.nio.file.Path"),
+            Map.entry("Paths", "java.nio.file.Paths"),
+            Map.entry("URL", "java.net.URL"),
+            Map.entry("URI", "java.net.URI"),
+            Map.entry("Socket", "java.net.Socket"),
+            Map.entry("ServerSocket", "java.net.ServerSocket"),
+            Map.entry("HttpClient", "java.net.http.HttpClient"),
+            Map.entry("Method", "java.lang.reflect.Method"),
+            Map.entry("Field", "java.lang.reflect.Field"),
+            Map.entry("Constructor", "java.lang.reflect.Constructor"),
+            Map.entry("AccessibleObject", "java.lang.reflect.AccessibleObject"),
+            Map.entry("PrintStream", "java.io.PrintStream")
     );
 }

@@ -64,9 +64,9 @@ that declares flow code but has no worker pool does not boot (`B30:flow_code_poo
   link-time contract (a nested record asked for its enclosing class, which was refused as unlisted). The limit is pinned by
   `PluginRestrictedClassLoaderFlowCodeTest`, which fails on purpose if someone hardens the loader.
 - **Two admission checks apply:** the generation-time source policy (`PluginJavaSourcePolicy` in its flow-class mode, the
-  same name-based denylist plugins get plus the reflective roots -- `getClass()` and every method that obtains a Class or
-  ClassLoader, class literals, the `Class` type, handles and proxies -- and no `package` line; there is no import list
-  and no ban on static initializers since S6b) and the same constant-pool bytecode gate plugins get, run
+  same list of usable classes plugins get -- see "What extension Java may use" -- plus the reflective roots -- `getClass()`
+  and every method that obtains a Class or ClassLoader, class literals, the `Class` type, handles and proxies -- no `package`
+  line, and a class named as the flow's `className`) and the same constant-pool bytecode gate plugins get, run
   at boot over `npdev/plugin-bytecode/trusted-owned-classes.txt` (`PluginBytecodeBootGate`). A class the gate refuses
   stops the app from starting (`B30:plugin_bytecode_violation:`).
 - **Tested on a real Linux sandbox, in CI.** `PluginLinuxFlowCodeSandboxProofTest` runs a real flow class that tries
@@ -106,12 +106,53 @@ user as the app, with no container or VM around it
 (`docs/architecture/PLUGIN_PROCESS_ISOLATION_DESIGN.md`, section 5). Mount only plugin code whose source
 you trust; the checks below look for escapes, they do not review business logic.
 
+## What extension Java may use
+
+One list, for every kind of extension (`plugin:java-source`, `plugin:java-controller`, conversion hooks, flow classes). It
+is `ExtensionAllowList` in the kernel, read by both admission checks. It names classes, not packages: what is not on it is
+refused at generation and again at boot, with the class and what to use instead in the message.
+
+| Area | Usable |
+|---|---|
+| Your own code | every `.java` of the same source folder (one top-level class per file, package = folder) |
+| `java.lang` | `Object`, `String`, `StringBuilder`, the wrapper types, `Math`, `Enum`, `Record`, `Iterable`, `Comparable`, exceptions and errors; of `System` only `out`, `err`, `currentTimeMillis`, `nanoTime`, `arraycopy`, `identityHashCode`, `lineSeparator` |
+| Collections and values | `java.util` collections, `Optional`, `UUID`, `Base64`, `HexFormat`, `Date`, `Calendar`, `Locale`, `Currency`, `Properties`, `Random`, `StringJoiner`, `StringTokenizer`; `java.util.function`; `java.util.regex`; `java.util.concurrent.atomic` |
+| Time, numbers, text | `java.time` (with `.format`, `.temporal` and the `.chrono` interfaces), `java.math`, `java.text`, `java.nio.charset` |
+| In-memory streams | `ByteArrayInputStream`, `ByteArrayOutputStream`, `InputStream`, `OutputStream`, `IOException`, `UncheckedIOException` (no other class of `java.io`); on `System.out` / `err` only `print`, `println`, `printf`, `format` |
+| XML | `org.w3c.dom` (core), `DocumentBuilderFactory.newInstance()`, `DocumentBuilder.parse(InputStream)` |
+| Images | `ImageIO.read(InputStream)`; of a `BufferedImage`, `getWidth`, `getHeight`, `getRGB`, `getType` |
+| Libraries | Guava only, and only `com.google.common.hash`, `base`, `collect`, `primitives`, `math` (the value classes) |
+| Controllers only (`com.npdev.generated.plugin.*`) | the Spring mapping annotations, `ResponseEntity`, `HttpStatus`, `HttpHeaders`, `MediaType` |
+
+Not usable, among others: lambdas and method references (write a loop or an anonymous class), `java.util.stream`,
+reflection, files, network, processes, threads and executors, `Scanner`, `Formatter`, `Timer`, `ServiceLoader`,
+`ResourceBundle`, `java.security`, `assert` and `native` methods.
+
+**What an extension may not declare.** No annotation type (Spring reads annotations on annotations, so one of your own
+could make a class a live part of the app), no `finalize()`, no class in a library's or the platform's package (it would
+replace the library's class in the app's process) and, for a plugin, none in `com.npdev.generated.trusted`. A flow's
+`className` may not start with `Generated` or `NPDev`. At boot the app also refuses an extension class that exists twice
+on its classpath.
+
+**XML.** An XML parser can read the files and addresses a document names. The worker process therefore replaces the parser
+factory before it loads any extension (`PluginSafeDocumentBuilderFactory`): every DOCTYPE is refused, external access,
+schemas and XInclude are off, and calls that would turn them on change nothing (test
+`PluginSafeDocumentBuilderFactoryTest`, which also shows the JDK's own parser reading a file).
+
+**Windows and macOS.** Nothing at the operating-system level stops extension Java from using the network or files
+there. An app with extension Java is told so when it is generated (`B30:extension_java_without_os_sandbox`), by
+`npdev dev` and by the Manager, and its boot log names the containment that is active. In production nothing changes:
+such an app needs Linux.
+
+A class is added to the list only after every method of it has been read for a way to a file, another machine, a
+process, a thread, reflection or process-wide state.
+
 ## The layers
 
 | # | Layer | What it does | Backed by |
 |---|---|---|---|
-| 1 | Generation-time admission | Refuses to emit plugin source that references an escape (file and network IO, `Runtime`/`Process`, reflection, `Class`/`ClassLoader`, threads, executors, scripting, JVM internals, `System.exit`/`getenv`/`getProperty`). | `PluginJavaSourcePolicy` (generator) |
-| 2 | Boot-time admission | Scans the compiled bytecode of every plugin class and its `$` siblings against the same denylist; a violation stops the app with exit code 4 and `B30:plugin_bytecode_violation:`. | `PluginBytecodeBootGate`, `UntrustedExtensionBytecodeInspector`; tests `PluginBytecodeBootGateTest`, `UntrustedExtensionBytecodeInspectorTest` |
+| 1 | Generation-time admission | Refuses to emit extension source that names anything outside the list above. | `PluginJavaSourcePolicy` (generator); tests `PluginJavaSourcePolicyTest`, `PluginJavaSourcePolicyAllowListTest` |
+| 2 | Boot-time admission | Scans the compiled bytecode of every extension class and its `$` siblings against the same list; a violation stops the app with exit code 4 and `B30:plugin_bytecode_violation:`. | `PluginBytecodeBootGate`, `UntrustedExtensionBytecodeInspector`; tests `PluginBytecodeBootGateTest`, `UntrustedExtensionAllowListTest`, `UntrustedExtensionCraftedClassTest` |
 | 3 | Separate OS process | Every call runs in a pooled child JVM, not on a host thread. A crash or `System.exit` in the child cannot take down the app. | `PluginIpcChildProcessPool`, `PluginIpcChildProcess`; tests `PluginIpcChildProcessPoolRealPluginTest`, `PluginIpcChildProcessTest` |
 | 4 | Restricted classpath | The child gets only the classpath entries it needs to start (the IPC main class, kernel API types, Jackson, the app's compiled output, and Spring web annotations only when a controller mount exists), not the host's full classpath. | `PluginChildClasspath`; test `PluginChildClasspathTest` |
 | 5 | Class-loader denylist | The child loads the plugin through a loader that refuses the same escape classes at run time (closing the case where a class name is built at run time and never appears in bytecode), and refuses any `com.npdev.generated.*` or `com.finalexec.*` class outside `com.npdev.generated.plugin.`. | `PluginRestrictedClassLoader`; test `PluginRestrictedClassLoaderTest` |
@@ -221,9 +262,9 @@ Source: `NpdevPluginConfig` (defaults) and `NPDevRuntimeHost/src/main/resources/
 
 These are permanent limits, not TODOs (`docs/ACCEPTED_BOUNDARIES.md`, B30):
 
-- **Static analysis is the only admission gate.** A class elsewhere on the app classpath that performs a
-  forbidden action on a plugin's behalf is invisible to a constant-pool scan
-  (`PluginBytecodeBootGate` class comment).
+- **Static analysis is the only admission gate.** What a listed class does on an extension's behalf is invisible to a
+  constant-pool scan, which is why a class is listed only after its methods have been read
+  (`ExtensionAllowList`). It is not a sandbox.
 - **A busy loop inside the ceilings is bounded, then killed.** A plugin that spins without exceeding the
   memory or CPU cap runs until the pool's hard deadline (`invoke-timeout-ms`, 30 s by default), when its worker
   process is killed and replaced. Until then it occupies one of the pool's workers, so a few such calls can exhaust
@@ -244,7 +285,9 @@ These are permanent limits, not TODOs (`docs/ACCEPTED_BOUNDARIES.md`, B30):
    (java-source).
 2. Put the source under `Input/capabilities/<name>/src/main/java/` with a `capability.plugin.json`, in the
    package the sample shows (controllers must live under `com.npdev.generated.plugin.`).
-3. Generate. An escape in the source is refused at generation time with the policy's message.
+3. Generate. Anything outside the list is refused at generation time, naming the class and what to use instead. The source
+   is parsed, not type-checked, so a few uses are only seen at boot (a method of a `var` variable, a type a listed method
+   returns).
 4. Boot and read the `plugin containment:` log line to see which layers this host really has.
 5. To check the ceiling on Linux from a Windows machine, run
    `scripts/quality/run-linux-plugin-resource-proof.ps1`; for a mounted controller end to end, run

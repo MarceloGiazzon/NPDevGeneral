@@ -1,6 +1,7 @@
 package com.npdev.generator.emitters;
 
 import com.npdev.generator.emitters.pluginsource.policy.PluginControllerRouteVisitor;
+import com.npdev.generator.emitters.pluginsource.policy.PluginJavaSourceAllowListVisitor;
 import com.npdev.generator.emitters.pluginsource.policy.PluginJavaSourcePolicyVisitor;
 import com.npdev.generator.emitters.trustedsource.compile.InMemoryTrustedJavaSource;
 import com.sun.source.tree.CompilationUnitTree;
@@ -8,9 +9,12 @@ import com.sun.source.util.JavacTask;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -19,16 +23,15 @@ import javax.tools.ToolProvider;
 
 /**
  * Plugin Java source AST validation ({@code plugin:java-source} / {@code plugin:java-controller}
- * mounts): parses each emitted plugin file with the platform compiler and refuses generation if
- * the source references capability escapes (filesystem/network IO, process/system control,
- * reflection, dynamic loading, threads, scripting, detached async work, JVM internals). SEC-3 / B30
- * generation-side admission; the app's boot-time bytecode gate
- * ({@code PluginBytecodeBootGate}, NPDevRuntimeHost) is the compiled-form twin of this check.
+ * mounts, conversion hooks and flow classes): parses each emitted file with the platform compiler and
+ * refuses generation when it names something an extension may not use. SEC-3 / B30 generation-side
+ * admission; the app's boot-time bytecode gate ({@code PluginBytecodeBootGate}, NPDevRuntimeHost) is
+ * the compiled-form twin of this check.
  *
- * <p>Plugin code is real application code: package declarations, {@code org.springframework.*} /
- * {@code com.npdev.generated.*} imports and ordinary Java idiom are all allowed -- only the escape
- * references are refused, using rule sets derived from the shared kernel bytecode inspector so the
- * source gate and the boot gate cannot drift apart.
+ * <p>What an extension may use is a list ({@code ExtensionAllowList}, in the kernel): its own classes,
+ * the listed classes of the JDK and of a few libraries, and the web annotations for a controller. The
+ * older list of escapes runs first for its messages. Both come from the kernel, so the source gate and
+ * the boot gate cannot drift apart.
  *
  * <p>Rung 4 / S6b (owner, 2026-12-10): a flow's trusted-source class is admitted by THIS policy too. It
  * used to have a stricter one of its own (seven allowed imports, no wildcard/static import, no static
@@ -53,6 +56,15 @@ public final class PluginJavaSourcePolicy {
      *        visitor also refuses the reflective roots (see PluginJavaSourcePolicyVisitor), which plugin code needs.
      */
     public static void validatePluginJavaSource(String source, String relativePath, boolean flowClass) {
+        validatePluginJavaSource(source, relativePath, flowClass, Set.of());
+    }
+
+    /**
+     * @param ownClassNames the extension's own classes, dotted (every .java of its source folder; for a flow class, the
+     *        class the flow names): they are usable by name, and for a flow class the file must declare that one
+     */
+    public static void validatePluginJavaSource(
+            String source, String relativePath, boolean flowClass, Set<String> ownClassNames) {
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("Plugin Java source AST validation requires a JDK compiler: " + relativePath);
@@ -75,10 +87,12 @@ public final class PluginJavaSourcePolicy {
                     violations.add("package declaration");
                 }
                 new PluginJavaSourcePolicyVisitor(violations, flowClass).scan(unit, null);
+                new PluginJavaSourceAllowListVisitor(violations, ownClassNames).check(unit, relativePath, flowClass);
             }
             if (!violations.isEmpty()) {
                 throw new IllegalStateException(
-                        "Forbidden plugin Java source use in " + relativePath + ": " + String.join("; ", violations)
+                        "Forbidden plugin Java source use in " + relativePath + ": "
+                                + String.join("; ", new LinkedHashSet<>(violations))
                 );
             }
         }
@@ -93,6 +107,16 @@ public final class PluginJavaSourcePolicy {
         if (!syntaxErrors.isBlank()) {
             throw new IllegalStateException("Plugin Java source syntax error in " + relativePath + ": " + syntaxErrors);
         }
+    }
+
+    /** The dotted class names of an extension's sources, from where each file sits under its source folder. */
+    public static Set<String> ownClassNames(Path sourceRoot, List<Path> sources) {
+        Set<String> names = new LinkedHashSet<>();
+        for (Path source : sources) {
+            String relative = sourceRoot.relativize(source).toString().replace('\\', '/');
+            names.add(relative.substring(0, relative.length() - ".java".length()).replace('/', '.'));
+        }
+        return names;
     }
 
     /**

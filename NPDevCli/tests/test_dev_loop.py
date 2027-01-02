@@ -15,12 +15,13 @@ section for the live proof that closes that gap.
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import sys
 import time
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -1286,6 +1287,58 @@ class DevLoopPrintsFirstRunLinesOnce(unittest.TestCase):
             _, text = self._run_dev(Path(tmp), [bad, bad])
         self.assertNotIn("X-Api-Key:", text)
         self.assertNotIn("npdev-key", text)
+
+
+class ExtensionJavaIsSaidAtStartToo(unittest.TestCase):
+    """B30: `npdev dev` captures the generator's output, so its warning about extension Java has to be passed on."""
+
+    LINE = ("npdev generate app: WARNING B30:extension_java_without_os_sandbox -- this app has extension Java, and on "
+            "Windows nothing at the operating-system level blocks that code from the network or from files")
+
+    @staticmethod
+    def _cli(generator_output: str):
+        return make_cli(
+            _generate_phase_captured=mock.MagicMock(return_value=(True, generator_output)),
+            _build_phase=mock.MagicMock(return_value=(False, "stub build failure", None, False)),
+            _classify_build_failure=mock.MagicMock(return_value=None))
+
+    def _two_cycles(self, generator_output: str) -> tuple[str, str]:
+        with TemporaryDirectory() as tmp:
+            options = make_options(Path(tmp))
+            out = dev_loop.Output(json_events=True)
+            events, console = io.StringIO(), io.StringIO()
+            with redirect_stdout(events), redirect_stderr(console):
+                for _ in range(2):
+                    dev_loop.run_cycle(options, None, out, self._cli(generator_output))
+            return events.getvalue(), console.getvalue()
+
+    def test_the_line_and_its_event_come_once_in_a_session(self):
+        events, console = self._two_cycles(f"> Task :generator:run\n{self.LINE}\nGeneration OK. Output: x\n")
+        self.assertEqual(console.count(self.LINE), 1)
+        self.assertEqual(events.count('"kind": "extensionJavaWithoutSandbox"'), 1)
+
+    def test_an_app_without_extension_java_gets_neither(self):
+        events, console = self._two_cycles("> Task :generator:run\nGeneration OK. Output: x\n")
+        self.assertNotIn("B30", console)
+        self.assertNotIn("extensionJavaWithoutSandbox", events)
+
+    def test_run_app_passes_the_line_on_too(self):
+        with TemporaryDirectory() as tmp:
+            args = argparse.Namespace(timeout=60, output=str(Path(tmp) / "app"), baseline_model=None,
+                                      keep_running=True, port=18099, clean=False)
+            console = io.StringIO()
+            with mock.patch.object(npdev_cli, "_infer_run_app_paths", return_value=None), \
+                    mock.patch.object(npdev_cli, "_generate_phase_captured", return_value=(True, self.LINE + "\n")), \
+                    mock.patch.object(npdev_cli, "_build_phase", return_value=(False, "stub", None, False)), \
+                    redirect_stderr(console):
+                result = npdev_cli.run_app(args)
+            self.assertEqual(result["phase"], "BUILD")
+            self.assertIn(self.LINE, console.getvalue())
+
+    def test_the_marker_is_the_generators(self):
+        java = (Path(__file__).resolve().parents[2] / "NPDevGenerator" / "generator" / "src" / "main" / "java" / "com"
+                / "npdev" / "generator" / "emitters" / "ExtensionContainmentWarning.java")
+        self.assertIn(f'"{dev_loop.EXTENSION_JAVA_WARNING_MARKER}"', java.read_text(encoding="utf-8"))
 
 
 class ValidationWarningsShownOnce(unittest.TestCase):

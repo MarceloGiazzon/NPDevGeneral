@@ -1257,6 +1257,7 @@ writer.writeRelative(
                         .filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".java"))
                         .sorted(Comparator.comparing(path -> descriptor.resolvedSourceRoot().relativize(path).toString(), String.CASE_INSENSITIVE_ORDER))
                         .toList();
+                Set<String> ownClassNames = PluginJavaSourcePolicy.ownClassNames(descriptor.resolvedSourceRoot(), sources);
                 for (Path source : sources) {
                     Path relative = descriptor.resolvedSourceRoot().relativize(source);
                     String destination = "src/main/java/" + relative.toString().replace('\\', '/');
@@ -1266,7 +1267,7 @@ writer.writeRelative(
                     String sourceText = Files.readString(source, StandardCharsets.UTF_8);
                     // SEC-3/B30 generation-side admission: refuse an unsafe plugin at generation
                     // time instead of baking it into an app that then fails the boot gate.
-                    PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination);
+                    PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination, false, ownClassNames);
                     classResources.add(toClassResourcePath(destination));
                     writer.writeRelative(destination, sourceText);
                 }
@@ -1311,8 +1312,8 @@ writer.writeRelative(
             System.out.println("npdev generate app: WARNING (B30) -- plugin:java-controller '"
                     + mount.capability() + "' (basePath " + mount.controllerBasePath() + ") runs in an isolated "
                     + "plugin worker process with a restricted classpath and a memory/CPU ceiling, and on Linux "
-                    + "under an OS network/filesystem sandbox. Admission is still static analysis (bytecode "
-                    + "denylist) and the OS sandbox is Linux-only: mount here only code whose source you trust; "
+                    + "under an OS network/filesystem sandbox. Admission is still static analysis (a list of "
+                    + "what the code may use) and the OS sandbox is Linux-only: mount here only code whose source you trust; "
                     + "see docs/reference/PLUGIN_SANDBOX.md.");
         }
         Set<String> classResources = emitJavaControllerFiles(controllerMounts);
@@ -1375,6 +1376,7 @@ writer.writeRelative(
                         .filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".java"))
                         .sorted(Comparator.comparing(path -> descriptor.resolvedSourceRoot().relativize(path).toString(), String.CASE_INSENSITIVE_ORDER))
                         .toList();
+                Set<String> ownClassNames = PluginJavaSourcePolicy.ownClassNames(descriptor.resolvedSourceRoot(), sources);
                 for (Path source : sources) {
                     Path relative = descriptor.resolvedSourceRoot().relativize(source);
                     String destination = "src/main/java/" + relative.toString().replace('\\', '/');
@@ -1384,7 +1386,7 @@ writer.writeRelative(
                     String sourceText = Files.readString(source, StandardCharsets.UTF_8);
                     // SEC-3/B30 generation-side admission: refuse an unsafe plugin controller at
                     // generation time instead of baking it into an app that then fails the boot gate.
-                    PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination);
+                    PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination, false, ownClassNames);
                     classResources.add(toClassResourcePath(destination));
                     writer.writeRelative(destination, sourceText);
                 }

@@ -4,11 +4,50 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ## [Unreleased]
 
+## [beta1.26] - 2027-01-02
+
+A security and data-integrity release. On beta1.25 and earlier: a flow started by an event ran with the system's rights, an AI assistant's token opened more than the assistant's address, rich text saved through the API could run a script in another person's browser, and built-in packs let a person approve or confirm their own request. Update NPDev, then regenerate, rebuild and redeploy every application.
+
+### Behavior changes
+
+Upgrading from beta1.25: (1) stop the app, back up its `data` folder and keep a copy of `SUPER_USER_KEY.txt`; (2) in the NPDev folder `git pull`, then `./npdev setup`; (3) `./npdev upgrade --app <app> --model <model.json> --config <config.json> --port <port>`. From beta1.22 or earlier, also do step 4 of the beta1.23 section below.
+
+- An app built before must be built again: many fixes below are in the generated code.
+- A flow started by an event runs as the person whose action published the event, with the basic role. A flow that must write what that person may not adds `"runAs": "system"`. Scheduled and webhook flows still run as the system.
+- No flow or procedure step reads or writes passwords, reset tokens, two-step secrets or sessions.
+- An AI assistant's token is accepted only on `/api/mcp` and stops when the app is disconnected.
+- Signing in with Google or GitHub creates no account unless `NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=true`.
+- Behind a proxy on another machine, set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS`: `X-Forwarded-For` is trusted only from this machine.
+- A record in a final state is changed or deleted only by an administrator; a flow cannot create a record in a state the caller chose; a create with a taken id answers 409; a total or group over a field the person is not shown is refused.
+- On the `dev` profile, a page opened from disk can no longer call the app, and `/actuator/health` answers only the status on every profile.
+- Extension Java in a model may use only a listed set of classes (`docs/reference/PLUGIN_SANDBOX.md`); other code is refused at generation.
+- A rule that says who may change a status protects one save: give the field it compares with the person `access.write`. A status that is set can no longer be emptied.
+- Built-in packs: `approvals`, `inventory`, `leave`, `purchasing` and `sales` are 4.0.0 and `helpdesk` is 5.0.0. A `^3` requirement does not bring them: change it to `^4` (`^5` for `helpdesk`). An app that mixes a pack asking for version 3 with one at version 4 is refused with a message; it is never given one copy silently. From the public catalog, use them with `shipping`, `ecommerce`, `mrp` and `marketplace` 2.0.0. An app already locked on the 3.0.0 packs keeps them.
+
+Listed in `BREAKING.md`.
+
+### Added
+
+- Added: every query of a concept that needs no input appears as a ready list on that concept's screen, offered only to who may read the fields it filters or sorts on. An app built before this needs to be built again.
+
+### Changed
+
+- Security: third-party extension Java in a model could add its own web address to the app, or put a class of its own in place of a library's. What it may use is now a list (classes, and members for `System`, `PrintStream`, `ImageIO`, `BufferedImage` and the XML parser) instead of a list of what is forbidden, and the plugin worker's XML parser refuses `DOCTYPE`. The list is in `docs/reference/PLUGIN_SANDBOX.md`. On Windows and macOS the tools warn that such Java runs without an operating-system block. An app built before this needs to be built again.
+- Changed: every status change of the `sales`, `purchasing` and `inventory` packs now says who may make it. In `inventory`, only an inventory manager or an administrator reverses a posted stock movement; a stockkeeper no longer can. An app that imports `inventory@^3` moves to `^4`.
+- A `pack.json` checked alone gets the same `LINT_*` findings as a model, online and on a computer.
+- A message about a `pack.json` keeps the quoted text when that text holds " - ".
+- An error found after the schema step (an unknown reference, say) about an element of a pack, a module or a fragment ends with the file that wrote it.
+- The connector answers 400 to an `MCP-Protocol-Version` header that it does not support, as the MCP specification says.
+- Changed: `LINT_OWNER_WRITE_NO_BLANK` is a warning, and is quiet for an owner field that its default fills and for assignees beside such a field.
+- `npdev validator --help` names the online page and connector.
+
 ### Fixed
 
 - Fixed: on Postgres, a flow step or a save that sends only some fields of an existing record was refused when it left out a required field. It now changes only what it sends. On every database, two such writes at the same moment each move the record's version, and a record deleted meanwhile is not created again by a flow's update.
 - Fixed: a flow step that reads, updates or deletes a record failed when its table or a field has a name the database reserves, such as `order`.
 - Fixed: a waiting flow whose saved data held an empty field could not be read back, and stopped every other waiting flow from resuming. One unreadable or failing flow no longer holds up the others.
+- Fixed: a rule that says who may change a status by naming a field (`recipient == $user.id`, `requester != $user.id`) could be passed by rewriting that field in the same save. The fields a rule compares with the person are now also read as they were before it. An app built before this needs to be built again.
+- Fixed: a status could be emptied and then set to anything, with no transition or guard checked. A status that is set can no longer be emptied.
 - Fixed: an AI assistant's token works only on the MCP endpoint and stops at once when the app is disconnected.
 - Fixed: a sign-in session that was ended is refused by every endpoint.
 - Fixed: the sign-in page no longer follows a return address that leaves the site.
@@ -29,32 +68,25 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Fixed: the edit form, the board and "Set field" offer only the status changes the record's state and the person's roles allow. An app built before this needs to be built again.
 - Fixed: My tasks, Executions and hand-made pages keep the app's menu and a way home.
 - Fixed: the calendar view no longer shows the list's page controls, and the Executions page opens on the signed-in person's tenant.
-- Added: every query of a concept that needs no input appears as a ready list on that concept's screen, offered only to who may read the fields it filters or sorts on. An app built before this needs to be built again.
 - Fixed: a query over a concept with a row rule no longer loses rows when it is paged.
 - Fixed: a field with a write rule is locked on screen only for someone the rule refuses by role; before, it was locked for everyone, the create form included, so a required one could not be filled.
-- Fixed: the built-in packs approvals, helpdesk, purchasing, sales and inventory (all 4.0.0) no longer let a person approve or confirm their own request or order, change it once decided, or delete a paid, invoiced or posted record.
-- Changed: every status change of the `sales`, `purchasing` and `inventory` packs now says who may make it. In `inventory`, only an inventory manager or an administrator reverses a posted stock movement; a stockkeeper no longer can. An app that imports `inventory@^3` moves to `^4`.
+- Fixed: the built-in packs approvals, purchasing, sales and inventory (4.0.0) and helpdesk (5.0.0) no longer let a person approve or confirm their own request or order, change it once decided, or delete a paid, invoiced or posted record.
+- Fixed: the built-in pack `leave` 4.0.0 no longer lets a person approve their own request or change it once decided. An employee can no longer cancel an approved request (HR does).
 - Fixed: a record in a final state is changed or deleted only by an administrator (the save or flow that puts it there still finishes its own work on it, such as recording who cancelled); an owned child with no access rule follows its parent's; a total, group, filter or sort cannot use a field the person is not shown; a flow cannot create a record in a state the caller chose; a file field takes only a file; persistence errors no longer show table names or SQL. An app built before this needs to be built again.
 - Fixed: a row write rule is asked about the row as it will be stored. A screen's save or a flow's update can no longer pass it with an old or a sent derived value, a sent rollup value (on an update), or a text a domain type then changes. A screen's save that sends only some fields computes derived values from the whole row (before, they were computed from what was sent). An app built before this needs to be built again.
 - Fixed: a long chain of derived values (one reads the next) is computed to the end before a create's write rule is asked, and again after a child record changes a rollup. Before, a rule could pass on a value that was still empty, and a value declared before the one it reads kept its old content. An app built before this needs to be built again.
 - Fixed: `npdev host down` no longer says it stopped when the tunnel would not stop: it keeps the link and the process number, says how to close it and exits with an error. A process that is not the tunnel is never ended.
 - Fixed: saving and password sign-in work through the link of `npdev host share` without a restart. An app built before this needs to be built again.
 - Fixed: the health page of an app answers only the status, so a shared link no longer shows the app folder's path. Component details are no longer served over HTTP on any profile. An app built before this needs to be built again.
-- A `pack.json` checked alone gets the same `LINT_*` findings as a model, online and on a computer.
-- A message about a `pack.json` keeps the quoted text when that text holds " - ".
-- An error found after the schema step (an unknown reference, say) about an element of a pack, a module or a fragment ends with the file that wrote it.
-- The connector answers 400 to an `MCP-Protocol-Version` header that it does not support, as the MCP specification says.
 - Fixed: a create that leaves an owner field blank is the caller's on every write path (flow, screen, import, aggregate commit), as on the REST create, which now also accepts an empty text there.
 - Fixed: a write rule judges the value that will be stored. An empty text on a field with a default can no longer pass a rule that forbids the default where the default is what gets stored. A screen's update, which stores the field empty, is judged on the empty value. An empty text already stored stays empty and refuses nothing. An app built before this needs to be built again.
 - Fixed: an update that leaves out a field with a fixed default keeps the stored value instead of putting the default over it.
 - Fixed: a data import shows that it ended (`SUCCEEDED`, `FAILED` or `CANCELLED`) only after its rejected-rows file is complete and its upload is removed.
-- Changed: `LINT_OWNER_WRITE_NO_BLANK` is a warning, and is quiet for an owner field that its default fills and for assignees beside such a field.
 - Fixed: after an interrupted `npdev upgrade --app`, an app rebuilt by the AppGen build scripts is kept instead of being replaced by the old version.
 - Fixed: a page opened from disk (it sends `Origin: null`) can no longer call an app on the `dev` profile, the one `npdev host share` puts online, because any website can send that origin. Serve the page from `http://localhost` instead. An app built before this needs to be built again.
 - Fixed: on the `dev` profile, a browser's preflight from a page on `localhost` is answered before sign-in is checked, so such a page can call an app that asks for a key. An app built before this needs to be built again.
 - Fixed: the validation service on a computer takes the packs that a `pack.json` needs from `files`, as the online one does.
 - Fixed: `npdev pack push` names a needed `pack.json` that cannot be read, instead of crashing.
-- `npdev validator --help` names the online page and connector.
 - Fixed: a connector address with a trailing slash (`/mcp/`) works, online and on a computer (there, with the token in the header).
 - Fixed: `npdev upgrade --package` kept no copy of what it replaced. An installed app now gets its code and H2 data copied into `data/backups/` first, a swap that fails or is interrupted is undone, and for Postgres/MySQL without `deploy/backup.sh` the result says the database was not backed up.
 - Fixed: on Linux, `npdev upgrade` killed by force left its build running.

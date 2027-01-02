@@ -1,6 +1,7 @@
 {
   "_comment": "pt-BR catalogue for the Manager (I18N-1). Flat { \"English text\": \"translation\" }; {name} placeholders must match. Checked by scripts/quality/check-manager-i18n.py. Strings split around <code> are translated fragment by fragment so the whole sentence reads in order.",
   "Re-check": "Verificar de novo",
+  "This app has Java of its own (an extension). On Windows and macOS nothing in the system stops that code from using the network or your files: run only code whose source you trust. In production the app needs Linux.": "Este app tem código Java próprio (uma extensão). No Windows e no macOS, nada no sistema impede esse código de usar a rede ou os seus arquivos: rode apenas código de uma origem em que você confia. Em produção, o app precisa de Linux.",
   "plus": "mais",
   "PROMPTER": "PROMPTER",
   "VERIFICATION": "VERIFICAÇÃO",

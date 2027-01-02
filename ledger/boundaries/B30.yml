@@ -276,5 +276,20 @@ codeLinkedNote: >-
   `UntrustedExtensionSecurityHardeningTest` (the D14 vectors, `importsAreNotAListAnyMoreOnlyEscapesAreRefused`,
   `aFlowClassMayNotDeclareItsOwnPackage`). On a host with no OS sandbox (Windows, macOS) the layers between a flow class and the machine are
   now: the relay's import list for relay code, this source policy, the bytecode gate, the restricted classpath and the process boundary.
+
+  2027-01-02 (beta review, stage 3A): both admission gates now work from a LIST of what extension Java may use
+  (`ExtensionAllowList` in the kernel: classes, and only some members of `System`, `PrintStream`, `ImageIO`,
+  `BufferedImage`, `DocumentBuilderFactory` and `DocumentBuilder`) instead of from a list of what is forbidden. The
+  older denylist still runs first, for its messages, and `PluginRestrictedClassLoader` still loads by it. Refused now
+  that passed before: the beans, machine-management, logging, zip/jar, SQL, naming and preferences packages,
+  `ProcessHandle`, `Formatter`, `System.Logger`, creating a `PrintStream`, `System.load`/`loadLibrary` and the
+  system-property readers `Integer.getInteger`/`Long.getLong`/`Boolean.getBoolean`. This supersedes the S6b statement
+  that there is no import list any more: an import that is not listed is refused at generation again, `native` methods
+  too, and lambdas are now refused at generation as they are at boot. The worker process replaces the XML parser
+  factory, so every DOCTYPE is refused. The test S6b names, `importsAreNotAListAnyMoreOnlyEscapesAreRefused`, is now
+  `aWildcardImportIsAcceptedAndAClassNobodyListedIsNot`. Off Linux the generator, `npdev dev` and the Manager now say
+  that the operating system does not block extension Java (`B30:extension_java_without_os_sandbox`). Residue unchanged
+  in kind: the gates see direct references only, so a class is listed only after its methods have been read; off Linux
+  there is no OS network or filesystem block, and a `prod` app with extension Java does not start there.
 ref: "docs/ACCEPTED_BOUNDARIES.md#B30"
 classification: LIFTED

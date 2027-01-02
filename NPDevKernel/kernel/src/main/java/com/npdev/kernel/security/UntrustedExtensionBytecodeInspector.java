@@ -1,62 +1,30 @@
 package com.npdev.kernel.security;
 
-import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Constant-pool scanner that refuses Java class files whose bytecode references capability
- * escapes: filesystem/network IO, process/system control, reflection, dynamic loading, timers,
- * threads, scripting, detached/async execution, and JVM internals. SEC-3: this is the shared gate
- * both the generator's plugin-source admission and the generated app's boot-time plugin admission
- * enforce (B30).
+ * The admission gate for third-party Java extensions, on compiled classes (B30, SEC-3): the generator's plugin-source
+ * admission and the generated app's boot gate both rest on it.
  *
- * <p>It is a static-analysis barrier against DIRECT references, not a sandbox: anything on the app
- * classpath that proxies a forbidden capability on a plugin's behalf is outside its view.
+ * <p>The rule is an ALLOWLIST ({@link ExtensionAllowList}): a class file is admitted only when everything it names is
+ * the extension's own, is listed, or is something the Java compiler writes by itself (string concatenation, records,
+ * switches, nested classes). A class nobody listed is refused without anyone having forbidden it, including what a
+ * later Java adds.
  *
- * <p>Matching is deliberate:
- * <ul>
- *   <li>The constant pool is RESOLVED (Class/Methodref/Fieldref/InterfaceMethodref entries are
- *       spliced back into {@code owner} / {@code owner.name} strings), because javac stores
- *       {@code java.lang.System} and {@code exit} as SEPARATE pool constants -- a raw-Utf8
- *       substring scan can never see {@code System.exit}.</li>
- *   <li>Owners ending in {@code /} (e.g. {@code java/io/}) are PREFIX matches against every
- *       referenced class name AND every raw Utf8 constant (so type descriptors like
- *       {@code Ljava/io/File;} are caught even without a direct reference), with the exact-class
- *       exemptions in {@link #FORBIDDEN_OWNER_PREFIX_EXEMPTIONS} applied ({@code java/io/PrintStream}
- *       -- {@code System.out}/{@code System.err} console output, not filesystem IO).</li>
- *   <li>Owners without a trailing slash (e.g. {@code java/lang/Runtime}) are EXACT class matches,
- *       judged on MEMBER-reference owners only (what the plugin actually invokes or reads -- a
- *       class-ref-only appearance is compiler data an author never wrote, e.g. the
- *       {@code MethodHandles$Lookup} ref javac emits for any string concatenation). A plugin merely
- *       catching {@code RuntimeException} is not refused; {@code Runtime.getRuntime()} is.</li>
- *   <li>{@code java/util/concurrent/} is NOT banned wholesale: benign primitives like
- *       {@code AtomicLong} are ordinary thread-safety helpers, not escape vectors (the shipped
- *       auditLog capability uses one). Only the concurrent classes that can detach or schedule
- *       work that outlives the caller are banned.</li>
- *   <li>{@code System.*} methods are matched on the reconstructed reference
- *       ({@code java/lang/System.exit}), so a plugin merely DEFINING a method named {@code exit}
- *       is not refused -- only real references to the {@code System} member are.</li>
- *   <li>{@code java/lang/invoke/} is NOT a banned prefix (ordinary string concatenation lowers to
- *       invokedynamic through {@code java/lang/invoke/StringConcatFactory}); only the
- *       author-controllable method-handle classes and {@code LambdaMetafactory} are banned exact
- *       owners. The consequence that matters: ANY lambda (which javac lowers through
- *       {@code java/lang/invoke/LambdaMetafactory}) is refused -- the denylist's intended
- *       conservatism (method handles are a standard static-analysis escape; SEC-3 analysis) --
- *       applied consistently in the source gate too.</li>
- * </ul>
+ * <p>The older DENYLIST below runs first and stays: its messages are more precise for the well-known escapes, it also
+ * reads every raw Utf8 constant, and {@code PluginRestrictedClassLoader} loads by it.
+ *
+ * <p>It is a static-analysis barrier against DIRECT references, not a sandbox: anything a listed class does on an
+ * extension's behalf is outside its view, which is why a class is only listed after its methods have been read.
  */
 public final class UntrustedExtensionBytecodeInspector {
-
-    private static final int JAVA_CLASS_MAGIC = 0xCAFEBABE;
 
     /** Owners refused by PREFIX match (trailing {@code /}). */
     public static final Set<String> FORBIDDEN_OWNER_PREFIXES = Set.of(
@@ -72,7 +40,20 @@ public final class UntrustedExtensionBytecodeInspector {
             // through it).
             "javax/script/",
             "sun/",
-            "jdk/"
+            "jdk/",
+            // Nine families added 2027-01 (beta review): each one reaches a file, a process, another machine or the
+            // machine itself without naming any of the classes above.
+            "java/beans/",              // XMLDecoder runs the calls its input spells out
+            "java/lang/management/",    // machine management
+            "javax/management/",
+            "com/sun/management/",
+            "java/util/logging/",       // FileHandler and SocketHandler
+            "java/util/zip/",           // ZipFile/JarFile open files by name
+            "java/util/jar/",
+            "java/sql/",                // a JDBC URL is a file or a server
+            "javax/sql/",
+            "javax/naming/",            // naming service (remote lookups)
+            "java/util/prefs/"          // preferences (the Windows registry)
     );
 
     /**
@@ -95,13 +76,16 @@ public final class UntrustedExtensionBytecodeInspector {
      * the abstract types carry no I/O capability themselves (every OS-touching method they declare
      * is abstract), so referencing them is not itself an escape -- only construction of a concrete
      * dangerous subclass (still an exact-string match, e.g. {@code java/io/FileInputStream}, and so
-     * still refused) is (REG-221).
+     * still refused) is (REG-221). {@code java/io/IOException} and {@code java/io/UncheckedIOException} are exception
+     * types and hold no I/O at all: the listed in-memory parsers declare them, so an extension must be able to catch
+     * them by name.
      */
     public static final Map<String, Set<String>> FORBIDDEN_OWNER_PREFIX_EXEMPTIONS = Map.of(
             "java/io/", Set.of(
                     "java/io/PrintStream",
                     "java/io/ByteArrayInputStream", "java/io/ByteArrayOutputStream",
-                    "java/io/InputStream", "java/io/OutputStream"
+                    "java/io/InputStream", "java/io/OutputStream",
+                    "java/io/IOException", "java/io/UncheckedIOException"
             )
     );
 
@@ -113,6 +97,14 @@ public final class UntrustedExtensionBytecodeInspector {
             "java/lang/Class",
             "java/lang/ClassLoader",
             "java/util/ServiceLoader",
+            "java/lang/ProcessHandle",
+            "java/lang/ProcessHandle$Info",
+            "java/lang/ProcessBuilder$Redirect",
+            // A Formatter opens a file when it is given a name; String.format needs none of it.
+            "java/util/Formatter",
+            // Log records: System.getLogger and the finder behind it.
+            "java/lang/System$Logger",
+            "java/lang/System$LoggerFinder",
             "java/lang/Thread",
             "java/lang/ThreadLocal",
             "java/util/Timer",
@@ -162,25 +154,59 @@ public final class UntrustedExtensionBytecodeInspector {
     );
 
     /**
+     * The only {@code java.lang.System} members an extension may use. Everything else on System -- load and
+     * loadLibrary (native code), setOut, in, console, getLogger, gc... -- is refused, including members a later Java
+     * adds.
+     */
+    public static final Set<String> ALLOWED_SYSTEM_MEMBERS = Set.of(
+            "out", "err", "currentTimeMillis", "nanoTime", "arraycopy", "identityHashCode", "lineSeparator"
+    );
+
+    /**
+     * Classes an extension may use but never construct (nor extend, which calls the constructor). A PrintStream built
+     * from a file name writes that file; the only PrintStreams an extension needs are {@code System.out/err}.
+     */
+    public static final Set<String> FORBIDDEN_CONSTRUCTIONS = Set.of("java/io/PrintStream");
+
+    /** Members refused on otherwise usable classes: they read system properties, which System.getProperty refuses. */
+    public static final Set<String> FORBIDDEN_MEMBERS = Set.of(
+            "java/lang/Integer.getInteger",
+            "java/lang/Long.getLong",
+            "java/lang/Boolean.getBoolean"
+    );
+
+    /**
      * Every class this class file's constant pool references (class refs + member-reference
-     * owners), in internal form (e.g. {@code com/google/common/hash/Hashing}) -- UNFILTERED by the
-     * escape denylist {@link #inspect} enforces. For a caller that needs to know what a class file
+     * owners), in internal form (e.g. {@code com/google/common/hash/Hashing}) -- UNFILTERED by what
+     * {@link #inspect} refuses. For a caller that needs to know what a class file
      * DEPENDS ON rather than whether it violates policy (SEC-10: {@code PluginChildClasspath} uses
      * this to find which third-party classpath entries a plugin's own compiled code genuinely
      * references, since there is no {@code libraries[]} manifest declaring it up front). Reuses the
-     * SAME constant-pool reader {@link #inspect} does, so a format change to one never silently
+     * SAME class reader {@link #inspect} does, so a format change to one never silently
      * diverges from the other.
      */
     public Set<String> referencedClassNames(InputStream input, String displayName) throws IOException {
-        ConstantPool pool = readConstantPool(input, displayName);
-        Set<String> referenced = new LinkedHashSet<>(pool.classOwners());
-        referenced.addAll(pool.memberOwners());
+        ExtensionClassFile file = ExtensionClassFile.read(input, displayName);
+        Set<String> referenced = new LinkedHashSet<>(file.classNames());
+        for (ExtensionClassFile.MemberRef member : file.memberRefs()) {
+            referenced.add(member.owner());
+        }
         return referenced;
     }
 
+    /** Inspects one class on its own: its nested classes are its own, every other class has to be listed. */
     public BytecodeInspectionResult inspect(Path classFile) throws IOException {
+        return inspect(classFile, Set.of());
+    }
+
+    /**
+     * Inspects one class of an extension made of several.
+     *
+     * @param ownClasses the extension's own top-level classes in internal form, each of them inspected too
+     */
+    public BytecodeInspectionResult inspect(Path classFile, Set<String> ownClasses) throws IOException {
         try (InputStream input = Files.newInputStream(classFile)) {
-            return inspect(input, classFile.toString());
+            return inspect(input, classFile.toString(), ownClasses);
         }
     }
 
@@ -189,23 +215,30 @@ public final class UntrustedExtensionBytecodeInspector {
      * naming it with {@code displayName} in the result.
      */
     public BytecodeInspectionResult inspect(InputStream input, String displayName) throws IOException {
-        ConstantPool pool = readConstantPool(input, displayName);
-        List<String> violations = new ArrayList<>();
+        return inspect(input, displayName, Set.of());
+    }
 
+    /** {@link #inspect(Path, Set)} for a class supplied as a stream. */
+    public BytecodeInspectionResult inspect(InputStream input, String displayName, Set<String> ownClasses)
+            throws IOException {
+        ExtensionClassFile file = ExtensionClassFile.read(input, displayName);
+        Set<String> violations = new LinkedHashSet<>();
+        Set<String> reported = new LinkedHashSet<>();
+        checkDenylist(file, reported, violations);
+        new ExtensionAllowListCheck(file, ownClasses, reported, violations).run();
+        return new BytecodeInspectionResult(displayName, violations.isEmpty(), List.copyOf(violations));
+    }
+
+    private static void checkDenylist(ExtensionClassFile file, Set<String> reported, Set<String> violations)
+            throws IOException {
         // Raw-Utf8 sweep: catches forbidden types appearing only in method/field descriptors
         // (e.g. Ljava/io/File;) even when no resolved reference exists.
-        for (String constant : pool.utf8()) {
-            if (constant == null) {
-                continue; // non-Utf8 pool slots are tracked as null placeholders
-            }
-            for (String prefix : FORBIDDEN_OWNER_PREFIXES) {
-                if (violatesForbiddenPrefix(constant, prefix)) {
-                    violations.add("forbidden owner " + prefix);
-                }
-            }
+        for (String constant : file.texts()) {
+            checkForbiddenPrefixes(constant, reported, violations);
             for (String method : FORBIDDEN_SYSTEM_METHODS) {
                 if (constant.contains(method)) {
-                    violations.add("forbidden method " + method);
+                    reported.add(method);
+                    violations.add(refusal("forbidden method " + method, ExtensionRefusalHints.forClass("java/lang/System")));
                 }
             }
         }
@@ -216,166 +249,56 @@ public final class UntrustedExtensionBytecodeInspector {
         // PLAIN CLASS REFS for any string concatenation or lambda indy site, so an exact-owner
         // match would refuse ordinary source the author never wrote. What a plugin INVOKES is what
         // the exact rules judge (member owners, below).
-        for (String owner : pool.classOwners()) {
-            for (String prefix : FORBIDDEN_OWNER_PREFIXES) {
-                if (violatesForbiddenPrefix(owner, prefix)) {
-                    violations.add("forbidden owner " + prefix);
-                }
-            }
+        for (String owner : file.classNames()) {
+            checkForbiddenPrefixes(owner, reported, violations);
         }
 
         // Member-reference owners (method/field/interface-method targets -- what the plugin
         // actually invokes or reads): PREFIX rules and the exact-class list both apply.
-        for (String owner : pool.memberOwners()) {
-            for (String prefix : FORBIDDEN_OWNER_PREFIXES) {
-                if (violatesForbiddenPrefix(owner, prefix)) {
-                    violations.add("forbidden owner " + prefix);
-                }
+        for (ExtensionClassFile.MemberRef reference : file.memberRefs()) {
+            String owner = reference.owner();
+            String name = reference.name();
+            String member = owner + "." + name;
+            checkForbiddenPrefixes(owner, reported, violations);
+            if (FORBIDDEN_OWNERS.contains(owner)) {
+                reported.add(owner);
+                violations.add(refusal("forbidden owner " + owner, ExtensionRefusalHints.forClass(owner)));
             }
-            for (String banned : FORBIDDEN_OWNERS) {
-                if (owner.equals(banned)) {
-                    violations.add("forbidden owner " + banned);
-                }
+            if (owner.equals("java/lang/System") && !ALLOWED_SYSTEM_MEMBERS.contains(name)) {
+                reported.add(member);
+                violations.add(refusal("forbidden method " + member, ExtensionRefusalHints.forClass(owner)));
             }
-        }
-
-        // Reconstructed member references (owner.name).
-        for (String member : pool.referencedMembers()) {
-            if (FORBIDDEN_SYSTEM_METHODS.contains(member)) {
-                violations.add("forbidden method " + member);
+            if (name.equals("<init>") && FORBIDDEN_CONSTRUCTIONS.contains(owner)) {
+                reported.add(member);
+                violations.add(refusal("forbidden constructor " + owner, ExtensionRefusalHints.forClass(owner)));
             }
-        }
-
-        return new BytecodeInspectionResult(displayName, violations.isEmpty(), List.copyOf(violations));
-    }
-
-    private static boolean violatesForbiddenPrefix(String value, String prefix) {
-        if (!value.contains(prefix)) {
-            return false;
-        }
-        Set<String> exemptions = FORBIDDEN_OWNER_PREFIX_EXEMPTIONS.get(prefix);
-        if (exemptions == null) {
-            return true;
-        }
-        for (String exempt : exemptions) {
-            if (value.contains(exempt)) {
-                return false;
+            if (FORBIDDEN_MEMBERS.contains(member)) {
+                reported.add(member);
+                violations.add(refusal("forbidden method " + member, ExtensionRefusalHints.forMember(owner, name)));
             }
-        }
-        return true;
-    }
-
-    private static ConstantPool readConstantPool(InputStream source, String displayName) throws IOException {
-        try (DataInputStream data = new DataInputStream(source)) {
-            int magic = data.readInt();
-            if (magic != JAVA_CLASS_MAGIC) {
-                throw new IOException("Not a Java class file: " + displayName);
-            }
-            data.readUnsignedShort();
-            data.readUnsignedShort();
-            int constantPoolCount = data.readUnsignedShort();
-
-            List<String> utf8 = new ArrayList<>();
-            utf8.add(null); // pool indices are 1-based; slot 0 unused
-            Map<Integer, Integer> classNameIndexByClassRefIndex = new LinkedHashMap<>();
-            List<int[]> memberRefs = new ArrayList<>();  // {classRefIndex, nameAndTypeIndex}
-            Map<Integer, Integer> nameAndTypeNameIndex = new LinkedHashMap<>();
-
-            int index = 1;
-            while (index < constantPoolCount) {
-                int tag = data.readUnsignedByte();
-                switch (tag) {
-                    case 1 -> {
-                        utf8.add(data.readUTF());
-                        index++;
-                    }
-                    case 3, 4 -> {
-                        data.readInt();
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 5, 6 -> {
-                        data.readLong();
-                        utf8.add(null);
-                        utf8.add(null);
-                        index += 2;
-                    }
-                    case 7 -> {
-                        // CONSTANT_Class: the payload is the name_index of the class's Utf8 name;
-                        // the ENTRY itself occupies pool slot `index`, which member refs point at.
-                        classNameIndexByClassRefIndex.put(index, data.readUnsignedShort());
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 8, 16, 19, 20 -> {
-                        data.readUnsignedShort();
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 9, 10, 11 -> {
-                        int classIndex = data.readUnsignedShort();
-                        int nameAndTypeIndex = data.readUnsignedShort();
-                        memberRefs.add(new int[]{classIndex, nameAndTypeIndex});
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 12 -> {
-                        int nameIndex = data.readUnsignedShort();
-                        data.readUnsignedShort();
-                        nameAndTypeNameIndex.put(index, nameIndex);
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 15 -> {
-                        data.readUnsignedByte();
-                        data.readUnsignedShort();
-                        utf8.add(null);
-                        index++;
-                    }
-                    case 17, 18 -> {
-                        data.readUnsignedShort();
-                        data.readUnsignedShort();
-                        utf8.add(null);
-                        index++;
-                    }
-                    default -> throw new IOException("Unsupported constant pool tag " + tag + " in " + displayName);
-                }
-            }
-
-            Set<String> classOwners = new LinkedHashSet<>();
-            for (int nameIndex : classNameIndexByClassRefIndex.values()) {
-                String owner = constantUtf8(utf8, nameIndex);
-                if (owner != null) {
-                    classOwners.add(owner);
-                }
-            }
-            Set<String> memberOwners = new LinkedHashSet<>();
-            Set<String> referencedMembers = new LinkedHashSet<>();
-            for (int[] memberRef : memberRefs) {
-                Integer classEntryIndex = memberRef[0];
-                Integer classNameIndex = classNameIndexByClassRefIndex.get(classEntryIndex);
-                String owner = classNameIndex == null ? null : constantUtf8(utf8, classNameIndex);
-                Integer nameIndex = nameAndTypeNameIndex.get(memberRef[1]);
-                String memberName = nameIndex == null ? null : constantUtf8(utf8, nameIndex);
-                if (owner != null) {
-                    memberOwners.add(owner);
-                }
-                if (owner != null && memberName != null) {
-                    referencedMembers.add(owner + "." + memberName);
-                }
-            }
-            return new ConstantPool(new ArrayList<>(utf8), List.copyOf(classOwners), List.copyOf(memberOwners), List.copyOf(referencedMembers));
         }
     }
 
-    private static String constantUtf8(List<String> utf8, int index) {
-        if (index < 0 || index >= utf8.size()) {
-            return null;
+    /** One violation per class under a forbidden prefix that {@code value} names, each naming the class. */
+    private static void checkForbiddenPrefixes(String value, Set<String> reported, Set<String> violations) {
+        for (String prefix : FORBIDDEN_OWNER_PREFIXES) {
+            Set<String> exemptions = FORBIDDEN_OWNER_PREFIX_EXEMPTIONS.getOrDefault(prefix, Set.of());
+            for (int at = value.indexOf(prefix); at >= 0; at = value.indexOf(prefix, at + prefix.length())) {
+                int end = at + prefix.length();
+                while (end < value.length() && (value.charAt(end) == '/' || Character.isJavaIdentifierPart(value.charAt(end)))) {
+                    end++;
+                }
+                String named = value.substring(at, end);
+                if (!exemptions.contains(named)) {
+                    reported.add(named);
+                    violations.add(refusal("forbidden owner " + prefix + " (" + named + ")", ExtensionRefusalHints.forClass(named)));
+                }
+            }
         }
-        return utf8.get(index);
     }
 
-    private record ConstantPool(List<String> utf8, List<String> classOwners, List<String> memberOwners, List<String> referencedMembers) {
+    private static String refusal(String what, String instead) {
+        return what + " -- " + instead;
     }
 
     public record BytecodeInspectionResult(String classFile, boolean passed, List<String> violations) {

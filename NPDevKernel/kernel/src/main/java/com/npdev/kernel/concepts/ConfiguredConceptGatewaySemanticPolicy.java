@@ -735,6 +735,15 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
             defaults.add(statusField);
         }
 
+        // Emptying a set status would leave the next save with no "from": no transition and no guard would be asked.
+        if (previous != null && data.containsKey(statusField) && !hasText(next)) {
+            return ConceptSemanticDecision.deny(
+                    "CONCEPT_LIFECYCLE_STATE_INVALID",
+                    "Concept lifecycle status cannot be emptied: " + statusField,
+                    Map.of("concept", request.conceptName(), "statusField", statusField, "state", "")
+            );
+        }
+
         if (!hasText(next) || Objects.equals(previous, next)) {
             return new ConceptSemanticDecision(
                     true,
@@ -849,8 +858,15 @@ public final class ConfiguredConceptGatewaySemanticPolicy implements ConceptGate
                     details);
         }
         boolean namesUser = UserScopedExpressions.referencesUser(guard);
-        if (guard == null || namesUser && ExecutionContext.isSeeding(request.executionContext())
-                || UserScopedExpressions.evaluate(guard, row, request.executionContext())) {
+        if (guard == null || namesUser && ExecutionContext.isSeeding(request.executionContext())) {
+            return null;
+        }
+        // Who may is also read from the record as it was: the save that asks for the change cannot name its own judge.
+        Map<String, Object> asItWas = new LinkedHashMap<>(row);
+        Map<String, Object> stored = request.previousRecord().map(ConceptRecord::data).orElse(Map.of());
+        UserScopedExpressions.fieldsComparedWithUser(guard).forEach(field -> asItWas.put(field, stored.get(field)));
+        if (UserScopedExpressions.evaluate(guard, row, request.executionContext())
+                && UserScopedExpressions.evaluate(guard, asItWas, request.executionContext())) {
             return null;
         }
         details.put("guard", guard);

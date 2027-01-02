@@ -1233,6 +1233,7 @@ document.getElementById("new-app-form").addEventListener("submit", async (event)
   createBtn.disabled = true;
   document.getElementById("new-app-start-btn").hidden = true;
   document.getElementById("new-app-guide-btn").hidden = true;
+  document.getElementById("new-app-extension-java").hidden = true;
   statusEl.textContent = "creating…";
   NPDevSupport.clearHelp(statusEl);
   const progress = window.NPDevStage.create;
@@ -1532,6 +1533,7 @@ async function startFromRunScreen() {
   const logEl = document.getElementById("run-log");
   logEl.textContent = "";
   document.getElementById("run-banner").hidden = true;
+  document.getElementById("run-extension-java").hidden = true;
   devStopAsked = false;
   document.getElementById("run-link").textContent = `http://localhost:${port}`;
   document.getElementById("run-link").href = `http://localhost:${port}`;
@@ -1770,6 +1772,11 @@ listen("dev-event", (event) => {
       }
       document.getElementById("run-start-btn").disabled = false;
       document.getElementById("run-stop-btn").disabled = true;
+      break;
+    case "extensionJavaWithoutSandbox":
+      document.getElementById("run-extension-java").hidden = false;
+      if (devStageOnApps) document.getElementById("new-app-extension-java").hidden = false;
+      line = document.getElementById("run-extension-java").textContent;
       break;
     default:
       line = JSON.stringify(payload);

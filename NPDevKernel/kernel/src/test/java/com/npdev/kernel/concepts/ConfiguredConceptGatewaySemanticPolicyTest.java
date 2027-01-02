@@ -106,6 +106,78 @@ class ConfiguredConceptGatewaySemanticPolicyTest {
         assertEquals("submitted", submitted.data().get("status"));
     }
 
+    /** 2027-01-02: "only the named person" is read from the record as it was, or the same save names its own judge. */
+    @Test
+    void lifecycleGuardDoesNotLetTheSameSaveNameTheActingUser() {
+        ConceptGateway gateway = ConceptGateways.inMemory(expensePolicy("internalNote == $user.id"));
+        ExecutionContext bob = ExecutionContext.of("tenant-a", "bob");
+        ExecutionContext alice = ExecutionContext.of("tenant-a", "alice");
+        gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                Map.of("amount", 25, "internalNote", "bob")), alice);
+
+        ConceptGatewaySemanticException denied = assertThrows(
+                ConceptGatewaySemanticException.class,
+                () -> gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                        Map.of("amount", 25, "internalNote", "alice", "status", "submitted")), alice));
+        assertEquals("CONCEPT_LIFECYCLE_GUARD_FAILED", denied.code());
+
+        ConceptRecord submitted = gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                Map.of("amount", 25, "internalNote", "bob", "status", "submitted")), bob);
+        assertEquals("submitted", submitted.data().get("status"));
+    }
+
+    /** The same trick against "nobody approves their own": the save rewrites who filed it. */
+    @Test
+    void lifecycleGuardAgainstOneselfIsNotEscapedByRewritingTheField() {
+        ConceptGateway gateway = ConceptGateways.inMemory(expensePolicy("internalNote != $user.id"));
+        ExecutionContext carol = ExecutionContext.of("tenant-a", "carol");
+        gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                Map.of("amount", 25, "internalNote", "carol")), carol);
+
+        ConceptGatewaySemanticException denied = assertThrows(
+                ConceptGatewaySemanticException.class,
+                () -> gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                        Map.of("amount", 25, "internalNote", "dan", "status", "submitted")), carol));
+        assertEquals("CONCEPT_LIFECYCLE_GUARD_FAILED", denied.code());
+    }
+
+    /** What the record must SAY is still judged as it will be: a reason filled by the same save counts. */
+    @Test
+    void lifecycleGuardKeepsAcceptingDataFilledByTheSameSave() {
+        ConceptGateway gateway = ConceptGateways.inMemory(expensePolicy(
+                "$user.roles.contains('Approver') && internalNote != null"));
+        ExecutionContext approver = new ExecutionContext("tenant-a", "boss-1", Map.of(), java.util.Set.of("approver"));
+        gateway.save(new ConceptWriteRequest("Expense", "expense-1", null, Map.of("amount", 25)), approver);
+
+        ConceptRecord submitted = gateway.save(new ConceptWriteRequest("Expense", "expense-1", null,
+                Map.of("amount", 25, "internalNote", "checked", "status", "submitted")), approver);
+        assertEquals("submitted", submitted.data().get("status"));
+    }
+
+    /** An emptied status leaves the next save with no "from": no transition and no guard would be asked. */
+    @Test
+    void lifecycleStatusCannotBeEmptiedAndThenSetToAnything() {
+        ConceptGateway gateway = ConceptGateways.inMemory(expensePolicy());
+        ExecutionContext clerk = ExecutionContext.of("tenant-a", "clerk");
+        gateway.save(new ConceptWriteRequest("Expense", "expense-1", null, Map.of("amount", 25)), clerk);
+
+        for (String empty : java.util.Arrays.asList("", "   ", null)) {
+            Map<String, Object> emptied = new java.util.LinkedHashMap<>();
+            emptied.put("amount", 25);
+            emptied.put("status", empty);
+            ConceptGatewaySemanticException denied = assertThrows(
+                    ConceptGatewaySemanticException.class,
+                    () -> gateway.save(new ConceptWriteRequest("Expense", "expense-1", null, emptied), clerk));
+            assertEquals("CONCEPT_LIFECYCLE_STATE_INVALID", denied.code());
+        }
+
+        // Control: a save that does not name the status leaves the stored one as it is. The save answers only with
+        // what it wrote, so the row is read back.
+        gateway.save(new ConceptWriteRequest("Expense", "expense-1", null, Map.of("amount", 30)), clerk);
+        ConceptRecord kept = gateway.read(new ConceptReadRequest("Expense", "expense-1", null), clerk).orElseThrow();
+        assertEquals("draft", kept.data().get("status"));
+    }
+
     @Test
     void rejectsMissingRequiredFieldsBeforePersistence() {
         ConceptGateway gateway = ConceptGateways.inMemory(expensePolicy());

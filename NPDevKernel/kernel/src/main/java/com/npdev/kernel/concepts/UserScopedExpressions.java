@@ -8,9 +8,11 @@ import com.npdev.kernel.ExecutionContext;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
@@ -148,6 +150,70 @@ public final class UserScopedExpressions {
     /** True when {@code expression} names the acting user, i.e. needs this evaluator's scope. */
     public static boolean referencesUser(String expression) {
         return expression != null && expression.contains("$user");
+    }
+
+    /**
+     * The record fields {@code expression} compares with the acting user -- the ones that say WHO may:
+     * {@code requesterId != $user.id}, {@code $user.id == recipient}, {@code $user.roles.contains(requiredRole)}.
+     * A lifecycle guard reads them from the record as it was too, so a save cannot name its own judge. A field the
+     * expression only reads about the record ({@code reason != null}) is not one. A lambda hides its body from
+     * this walk, so a predicate holding one gives every name the expression reads.
+     */
+    public static Set<String> fieldsComparedWithUser(String expression) {
+        Set<String> fields = new LinkedHashSet<>();
+        if (!referencesUser(expression)) {
+            return fields;
+        }
+        try {
+            collectPredicates(expression, ComputedExpression.toPortableTree(expression), fields);
+        } catch (ComputedExpression.ExpressionException malformed) {
+            // evaluate() refuses such an expression whatever the row holds.
+        }
+        return fields;
+    }
+
+    /** Splits on {@code && || !}; each predicate left that names the user gives its record fields. */
+    private static void collectPredicates(String expression, Map<?, ?> node, Set<String> fields) {
+        Object op = node.get("op");
+        if ("bin".equals(node.get("k")) && ("&&".equals(op) || "||".equals(op))) {
+            collectPredicates(expression, (Map<?, ?>) node.get("l"), fields);
+            collectPredicates(expression, (Map<?, ?>) node.get("r"), fields);
+        } else if ("un".equals(node.get("k")) && "!".equals(op)) {
+            collectPredicates(expression, (Map<?, ?>) node.get("a"), fields);
+        } else {
+            Set<String> read = new LinkedHashSet<>();
+            if (readNames(node, read)) {
+                ComputedExpression.usage(expression).references().forEach(name -> addField(name, fields));
+            } else if (read.stream().anyMatch(name -> name.startsWith("$user"))) {
+                read.forEach(name -> addField(name, fields));
+            }
+        }
+    }
+
+    /** Collects the names under {@code node}; true when a lambda is among them. */
+    private static boolean readNames(Object node, Set<String> names) {
+        boolean lambda = false;
+        if (node instanceof Map<?, ?> map) {
+            if ("var".equals(map.get("k"))) {
+                names.add(String.valueOf(map.get("name")));
+            }
+            lambda = "lambda".equals(map.get("k"));
+            for (Object child : map.values()) {
+                lambda |= readNames(child, names);
+            }
+        } else if (node instanceof List<?> list) {
+            for (Object child : list) {
+                lambda |= readNames(child, names);
+            }
+        }
+        return lambda;
+    }
+
+    private static void addField(String name, Set<String> fields) {
+        if (!name.startsWith("$")) {
+            int dot = name.indexOf('.');
+            fields.add(dot < 0 ? name : name.substring(0, dot));
+        }
     }
 
     /**

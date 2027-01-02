@@ -848,6 +848,19 @@ def generator_failure(output: str) -> list[str]:
     return found
 
 
+# The stable text of the generator's warning that extension Java runs here without an operating-system block (B30).
+# Twin of ExtensionContainmentWarning.MARKER in the generator; the Manager reads the event this loop makes of it.
+EXTENSION_JAVA_WARNING_MARKER = "B30:extension_java_without_os_sandbox"
+
+
+def extension_java_warning(output: str) -> str | None:
+    """The generator's warning line when it printed one, for a caller that captured its output and would drop it."""
+    for line in (output or "").splitlines():
+        if EXTENSION_JAVA_WARNING_MARKER in line:
+            return line.strip()
+    return None
+
+
 def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cli,
               changed: list[Path] | None = None) -> tuple[CycleResult, AppProcess | None]:
     """`changed` is what the person saved (None on the first cycle)."""
@@ -981,6 +994,7 @@ def run_cycle(options: DevOptions, current: AppProcess | None, out: "Output", cl
         current = _report_app_state_after_failure(out, options, cli, current, stopped_for_rebuild, previous)
         return CycleResult(False, "GENERATE", fast, time.monotonic() - started), current
     out.result("ok")
+    out.extension_java_once(extension_java_warning(gen_output))
 
     out.phase("build")
     build_started = time.monotonic()
@@ -1100,6 +1114,7 @@ class Output:
         self._phase_started = 0.0
         self._ticker: tuple[threading.Event, threading.Thread] | None = None
         self._warned: set[str] = set()
+        self._said_extension_java = False
 
     def _w(self, text: str = "") -> None:
         print(text, file=sys.stderr, flush=True)
@@ -1211,6 +1226,14 @@ class Output:
 
     def note(self, text: str) -> None:
         self._w(f"  {time.strftime('%H:%M:%S')}  {text}")
+
+    def extension_java_once(self, warning: str | None) -> None:
+        """The generator's line about extension Java (see EXTENSION_JAVA_WARNING_MARKER), shown once per session, with
+        an event for the Manager, which says it in the person's language."""
+        if warning and not self._said_extension_java:
+            self._said_extension_java = True
+            self.note(warning)
+            self.event(kind="extensionJavaWithoutSandbox")
 
     def warnings_once(self, report: Path) -> None:
         """Show each validation WARNING once per session -- at startup, where it can still shape the model --

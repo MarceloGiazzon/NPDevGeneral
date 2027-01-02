@@ -143,6 +143,7 @@ final class UntrustedExtensionManifest {
             throw new IllegalStateException("Untrusted extension manifest entries must be an array.");
         }
         List<ManifestEntry> entries = new ArrayList<>();
+        Set<String> flowClassNames = new LinkedHashSet<>();
         for (JsonNode node : root.path("entries")) {
             ManifestEntry entry = new ManifestEntry(
                     text(node, "entryId"),
@@ -162,9 +163,29 @@ final class UntrustedExtensionManifest {
                     firstNonBlank(text(node, "truthStatus"), DEFAULT_TRUTH_STATUS)
             );
             validateManifestEntry(sourceRoot, entry);
+            if ("flow".equals(entry.kind())) {
+                requireOwnFileName(entry, flowClassNames);
+            }
             entries.add(entry);
         }
         return entries;
+    }
+
+    /**
+     * A flow's class is written as {@code <className>.java} into the package that also holds the generator's own
+     * classes. A name of the generator's, or of another flow's, would write one file over the other (on Windows and
+     * macOS whatever the case of the letters).
+     */
+    private static void requireOwnFileName(ManifestEntry entry, Set<String> flowClassNames) {
+        String folded = entry.className().toLowerCase(Locale.ROOT);
+        if (folded.startsWith("generated") || folded.startsWith("npdev")) {
+            throw new IllegalStateException("Untrusted extension flow className may not start with Generated or NPDev,"
+                    + " those names are the generator's: " + entry.relativePath() + " (" + entry.className() + ")");
+        }
+        if (!flowClassNames.add(folded)) {
+            throw new IllegalStateException("Untrusted extension flow className is declared twice: "
+                    + entry.className() + " (" + entry.relativePath() + ")");
+        }
     }
 
     private static void validateManifestEntry(Path sourceRoot, ManifestEntry entry) {
@@ -233,7 +254,8 @@ final class UntrustedExtensionManifest {
         Path sourcePath = resolveWithinSourceRoot(sourceRoot, entry.relativePath());
         String source = Files.readString(sourcePath, StandardCharsets.UTF_8);
         // Rung 4 / S6b: a flow class is admitted by the same source policy as plugin code (one policy); no package line of its own.
-        validatePluginJavaSource(source, entry.relativePath(), true);
+        validatePluginJavaSource(
+                source, entry.relativePath(), true, Set.of("com.npdev.generated.trusted." + entry.className()));
         return new TrustedProcedure(
                 reference.id(),
                 entry.relativePath(),

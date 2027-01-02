@@ -111,7 +111,7 @@ window.__TAURI__ = {
         // The browser-AI launch (build, start, wait): every step is logged in order so a check can read the sequence.
         case "start_app": window.__started = args.appDir; (window.__launchLog = window.__launchLog || []).push("start:" + args.appDir); if (window.__startError) throw window.__startError; return null;
         case "stop_app": window.__stopped = args.appDir; (window.__launchLog = window.__launchLog || []).push("stop:" + args.appDir); return { ok: true, how: "stub" };
-        case "generate_app_from_model": (window.__launchLog = window.__launchLog || []).push("generate:" + args.appDir); if (window.__generateError) throw window.__generateError; return null;
+        case "generate_app_from_model": (window.__launchLog = window.__launchLog || []).push("generate:" + args.appDir); if (window.__generateError) throw window.__generateError; return window.__extensionJava === true;
         case "run_ops_script":
           (window.__launchLog = window.__launchLog || []).push("run:" + args.script + ":" + args.appDir);
           // Like the real one: the call returns at once and the build's end arrives later as an ops-event. Only the
@@ -1484,6 +1484,7 @@ await page.screenshot({ path: path.join(OUT, "workspace.png"), fullPage: false }
     window.__watchStarts = []; window.__watchStops = 0; window.__watchStartAnswer = null; window.__watchSettingSets = [];
     window.__launchLog = []; window.__fireOpsDone = true; window.__npdevPollMs = 5; window.__probeQueue = null; window.__buildExit = 0; window.__startError = null; window.__opened = null;
     window.__applyAnswer = null;
+    window.__extensionJava = true; // the first app made here has Java of its own
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__clip = t; } } });
     return window.__npdevShowScreen("browserai");
   });
@@ -1823,6 +1824,9 @@ await page.screenshot({ path: path.join(OUT, "workspace.png"), fullPage: false }
     JSON.stringify(await page.evaluate(() => window.__launchLog)));
   check("browser AI: once the app answers, it says so and offers to open it",
     (await text("#browserai-launch")) === "Your app is running." && (await shown("#browserai-open")) && !(await shown("#browserai-rebuild")) && !(await shown("#browserai-see-run")), String(await text("#browserai-launch")));
+  check("browser AI: an app with Java of its own says that this computer does not block it",
+    await shown("#browserai-extension-java"), "");
+  await page.evaluate(() => { window.__extensionJava = false; });
   await page.click("#browserai-open");
   await page.waitForTimeout(100);
   check("browser AI: Open the app opens the address the Monitor reports for it", (await page.evaluate(() => window.__opened)) === "http://localhost:8411", String(await page.evaluate(() => window.__opened)));
@@ -1931,6 +1935,7 @@ await page.screenshot({ path: path.join(OUT, "workspace.png"), fullPage: false }
   check("browser AI: Apply names exactly the warning that was ticked, and no folder (the app exists)",
     changeApply.length === 1 && changeApply[0].confirmed.join() === "RENAME:field:Customer.firstName>givenName" && !changeApply[0].parentDir, JSON.stringify(changeApply));
   const changeLog = await page.evaluate(() => window.__launchLog);
+  check("browser AI: an app without Java of its own says nothing about it", !(await shown("#browserai-extension-java")), "");
   check("browser AI: a RUNNING app that is changed is stopped, generated, built, then started -- stopped BEFORE it is generated, since it holds its files (the real window failed on this)",
     changeLog.length === 4 && changeLog.map((l) => l.split(":")[0]).join() === "stop,generate,run,start" && changeLog.every((l) => /auxscreen$/i.test(l)), JSON.stringify(changeLog));
   check("browser AI: a changed app ends with the change in, the app running, Open the app and Undo",
@@ -3786,6 +3791,39 @@ if (process.env.NPDEV_A11Y_WRITE === "1") {
     return hidden;
   });
   check("without the scenario commands (a release build) the stub banner shows no picker", release === true, String(release));
+}
+
+// B30: an app with Java of its own -- on Windows and macOS nothing in the system blocks that code. The generator says so,
+// and each screen that generates an app shows one sentence in the person's language; an app without it shows nothing.
+{
+  const note = (id) => page.$eval(`#${id}-extension-java`, (e) => ({ hidden: e.hidden, text: e.textContent.trim() }));
+  const fire = (channel, payload) => page.evaluate(([c, p]) => (window.__listeners[c] || []).forEach((f) => f({ payload: p })), [channel, payload]);
+  await fire("dev-event", { kind: "extensionJavaWithoutSandbox" });
+  await page.waitForTimeout(100);
+  const run = await note("run");
+  check("Start: the event of an app with Java of its own shows the sentence", !run.hidden && /nothing in the system stops that code/.test(run.text), JSON.stringify(run));
+  await page.selectOption("#lang-picker", "pt");
+  await page.waitForTimeout(200);
+  const translated = await note("run");
+  check("Start: the sentence follows the language picker", /nada no sistema impede esse código/.test(translated.text), JSON.stringify(translated));
+  await page.selectOption("#lang-picker", "en");
+  await fire("ai-loop-event", { kind: "generate-done", iteration: 1, extensionJavaWithoutSandbox: true });
+  const loopOn = await note("prompter");
+  await fire("ai-loop-event", { kind: "generate-done", iteration: 2, extensionJavaWithoutSandbox: false });
+  const loopOff = await note("prompter");
+  check("the assistant loop shows the sentence when the generator said so, and hides it when not", !loopOn.hidden && loopOff.hidden, JSON.stringify([loopOn.hidden, loopOff.hidden]));
+  const studio = await page.evaluate(async () => {
+    const seen = [];
+    window.__fireOpsDone = true;
+    for (const has of [true, false]) {
+      window.__extensionJava = has;
+      studioAppDir = "C:/apps/clinic-app";
+      await studioRebuild();
+      seen.push(document.getElementById("studio-extension-java").hidden);
+    }
+    return seen;
+  });
+  check("Edit: a rebuild shows the sentence for an app with Java of its own and hides it for one without", studio[0] === false && studio[1] === true, JSON.stringify(studio));
 }
 
 check("no console or page errors while rendering either screen", consoleErrors.length === 0,

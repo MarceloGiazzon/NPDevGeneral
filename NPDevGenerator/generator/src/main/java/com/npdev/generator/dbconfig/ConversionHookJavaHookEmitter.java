@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -97,6 +98,7 @@ final class ConversionHookJavaHookEmitter {
                     .toList();
         }
         List<String> classResources = new ArrayList<>();
+        Set<String> ownClassNames = PluginJavaSourcePolicy.ownClassNames(sourceRoot, sources);
         for (Path source : sources) {
             String relative = sourceRoot.relativize(source).toString().replace('\\', '/');
             String destination = "src/main/java/" + relative;
@@ -104,7 +106,7 @@ final class ConversionHookJavaHookEmitter {
             // SEC-3/B30 generation-side admission: refuse an unsafe hook at generation time instead
             // of baking it into an app that then fails the boot gate -- same call RuntimeApiEmitter
             // makes for a plugin:java-source mount's own source files.
-            PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination);
+            PluginJavaSourcePolicy.validatePluginJavaSource(sourceText, destination, false, ownClassNames);
             Path destPath = outRoot.resolve(destination.replace('/', File.separatorChar));
             Files.createDirectories(destPath.getParent());
             Files.writeString(destPath, sourceText, StandardCharsets.UTF_8);

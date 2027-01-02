@@ -597,10 +597,11 @@ pub async fn run(app_state: &AppState, config: LoopConfig, sink: Sink, cancel: A
         };
         let model_path = format!("{model_dir}/model.json");
         let config_path = format!("{model_dir}/config.json");
-        if let Err(e) = npdev::run_generate_app(&python_exe, &npdev_cli, java_home.as_deref(), &model_path, &config_path, &app_dir).await {
-            break json!({"outcome": "aborted", "reason": e, "iteration": iteration});
-        }
-        emit(json!({"kind": "generate-done", "iteration": iteration}));
+        let extension_java = match npdev::run_generate_app(&python_exe, &npdev_cli, java_home.as_deref(), &model_path, &config_path, &app_dir).await {
+            Ok(warned) => warned,
+            Err(e) => break json!({"outcome": "aborted", "reason": e, "iteration": iteration}),
+        };
+        emit(json!({"kind": "generate-done", "iteration": iteration, "extensionJavaWithoutSandbox": extension_java}));
 
         // --- build ---
         // The wrapper's `done` event reports exitCode 0 even when gradle failed (RUN-35), so the

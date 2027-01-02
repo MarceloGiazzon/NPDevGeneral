@@ -183,6 +183,38 @@ class PluginBytecodeBootGateTest {
         }
     }
 
+    /** An extension made of two classes: each is listed and inspected, so each may name the other. */
+    @Test
+    void theListedClassesMayUseEachOther() throws Exception {
+        String helper = FIXTURE_PACKAGE + "/tools/Helper.class";
+        String main = FIXTURE_PACKAGE + "/tools/Main.class";
+        compile(helper, "package %s.tools; public final class Helper { public static int one() { return 1; } }"
+                .formatted(FIXTURE_PACKAGE_DOT));
+        compile(main, "package %s.tools; public final class Main { public int run() { return Helper.one(); } }"
+                .formatted(FIXTURE_PACKAGE_DOT));
+        writeManifest(List.of(helper, main));
+        try (URLClassLoader loader = classLoader()) {
+            PluginBytecodeBootGate gate = new PluginBytecodeBootGate(loader);
+            assertTrue(gate.scan().isEmpty(), "two classes of one plugin must pass: " + gate.scan());
+        }
+    }
+
+    /** 2027-01: the gate admits a list of classes, so one that nobody forbade and nobody listed is refused. */
+    @Test
+    void aClassThatIsNotListedIsRefusedAtBoot() throws Exception {
+        String classPath = FIXTURE_PACKAGE + "/evil/ReaderPlugin.class";
+        compile(classPath, "package %s.evil; public final class ReaderPlugin { public String run() {"
+                .formatted(FIXTURE_PACKAGE_DOT) + " return new java.util.Scanner(\"a\").next(); } }");
+        writeManifest(List.of(classPath));
+        try (URLClassLoader loader = classLoader()) {
+            PluginBytecodeBootGate gate = new PluginBytecodeBootGate(loader);
+            List<String> violations = gate.scan();
+            assertTrue(violations.stream().anyMatch(v -> v.contains("java/util/Scanner")),
+                    "must name the class: " + violations);
+            assertThrows(BoundaryBootException.class, gate::afterPropertiesSet);
+        }
+    }
+
     private void writeTrustedManifest(List<String> classResourcePaths) throws Exception {
         Path manifestDir = tempRoot.resolve("npdev/plugin-bytecode");
         Files.createDirectories(manifestDir);
@@ -266,7 +298,8 @@ class PluginBytecodeBootGateTest {
         Files.createDirectories(sourceFile.getParent());
         Files.writeString(sourceFile, source, StandardCharsets.UTF_8);
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        List<String> options = new ArrayList<>(List.of("-encoding", "UTF-8", "-d", tempRoot.toString(), "-proc:none"));
+        List<String> options = new ArrayList<>(List.of("-encoding", "UTF-8", "-d", tempRoot.toString(), "-proc:none",
+                "-classpath", tempRoot.toString()));
         try (StandardJavaFileManager fileManager = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
             Iterable<? extends javax.tools.JavaFileObject> units =
                     fileManager.getJavaFileObjectsFromPaths(List.of(sourceFile));

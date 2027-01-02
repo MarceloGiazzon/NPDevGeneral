@@ -1274,6 +1274,7 @@
     note("browserai-fix-status", "");
     showLaunchButtons({});
     $("browserai-launch-details").hidden = true;
+    $("browserai-extension-java").hidden = true;
     setBusy(S.busy);
     try {
       // A running app holds its own files, its _ops folder among them: it is stopped BEFORE the app is generated again
@@ -1291,7 +1292,7 @@
       if (!current()) return;
       say("Preparing the app…");
       try {
-        await invoke("generate_app_from_model", { appDir });
+        $("browserai-extension-java").hidden = !(await invoke("generate_app_from_model", { appDir }));
       } catch (e) {
         // REG-355: the platform refuses a Java class a browser AI wrote at generation, and the generator's log carries it inside a
         // stack trace. Say the refusal as a sentence (the reasons are the generator's own words: identifiers, not prose).

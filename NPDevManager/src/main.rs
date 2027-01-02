@@ -2635,7 +2635,7 @@ fn manager_version_description() -> String {
 }
 
 const VERSION_DESCRIPTION: &str =
-    "0.13.74: The Manager now checks what the window asks it to open, read, remove or download: Open folder opens only folders, links only web pages, and an app's key goes only to an address of this computer. Before that, 0.13.73: Text from the pack list, a model list or an app folder can no longer run in the window. Before that, 0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
+    "0.13.75: Building an app that carries its own Java now says, on Windows and macOS, that this code runs without an operating-system block. Before that, 0.13.74: The Manager now checks what the window asks it to open, read, remove or download: Open folder opens only folders, links only web pages, and an app's key goes only to an address of this computer. Before that, 0.13.73: Text from the pack list, a model list or an app folder can no longer run in the window. Before that, 0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
      rebuilding an app no longer deletes. Before that, 0.13.68: When a change could lose data, Start & stop now says so and where to read how to keep it (it used to \
      stay on Starting, or say nothing while the app ran). Before that, 0.13.67: New app can start from a ready-made app (Appointments, Field service, Small shop) and shows what to \
      try first, and it already proposes the folder to create it in. Adding a ready-made part says who does its work \
@@ -2649,7 +2649,7 @@ const VERSION_DESCRIPTION: &str =
 /// alongside `manager_version_description` on every bump. The timestamp half is NOT hand-maintained
 /// here: `build.rs` stamps `NPDEV_MANAGER_BUILD_TIMESTAMP` at compile time, so a rebuild without a
 /// version bump is still visible at a glance instead of looking identical to the last one.
-const CURRENT_VERSION_TITLE: &str = "Security: the window asks, the Manager checks";
+const CURRENT_VERSION_TITLE: &str = "Extension Java: says when this computer does not block it";
 
 #[tauri::command]
 fn manager_build_stamp() -> String {
@@ -4121,9 +4121,10 @@ pub(crate) fn apply_validated_model(app_dir: String, candidate: Value, confirm: 
 /// generation step itself already preserves `data`/`logs`/`secrets` (FinalAppAssembler), so this
 /// is a thin pipe, not new business logic. Callers pair this with `run_ops_script(..,
 /// "build-finalapp", ..)` to actually compile it -- that ops script only builds the ALREADY
-/// generated source, it does not regenerate.
+/// generated source, it does not regenerate. `true` when the app has extension Java that this operating system does not
+/// block (the screen that asked then says so).
 #[tauri::command]
-async fn generate_app_from_model(state: State<'_, AppState>, app_dir: String) -> Result<(), String> {
+async fn generate_app_from_model(state: State<'_, AppState>, app_dir: String) -> Result<bool, String> {
     runs::recorded("generate-app", async move {
         let model_dir = model_dir_of_app(&app_dir)
             .ok_or_else(|| "not an npdev-init app (no '<name>-app' suffix on its directory)".to_string())?;
@@ -4390,7 +4391,7 @@ async fn rebuild_app_engine(
     std::fs::write(&db_def_path, written + "\n")
         .map_err(|e| format!("could not write {}: {e}", db_def_path.display()))?;
 
-    generate_app_from_model(state, app_dir).await
+    generate_app_from_model(state, app_dir).await.map(|_| ())
 }
 
 async fn prompter_generate_via_command(
