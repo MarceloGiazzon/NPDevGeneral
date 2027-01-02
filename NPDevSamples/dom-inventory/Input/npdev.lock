@@ -2,8 +2,8 @@
   "schemaVersion" : "npdev-lock.v1",
   "packs" : {
     "inventory" : {
-      "resolvedVersion" : "3.1.0",
-      "digest" : "sha256:6c32486f0c70106f7327eb3c12373340fbf17bb48a6c9a6a1597e482c2c7e7cf",
+      "resolvedVersion" : "4.0.0",
+      "digest" : "sha256:38ba97b46290d04f7e4984af2191bd874680a6c9378ec184ea41e07201becfbd",
       "sourcePath" : "packs/inventory/pack.json"
     },
     "products" : {

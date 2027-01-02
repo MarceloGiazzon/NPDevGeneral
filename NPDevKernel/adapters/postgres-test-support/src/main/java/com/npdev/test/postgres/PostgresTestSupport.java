@@ -12,7 +12,11 @@ import java.util.Objects;
 
 public final class PostgresTestSupport {
     private static final String IMAGE = "postgres:15-alpine";
-    private static final PostgreSQLContainer<?> POSTGRES = createContainer();
+    /**
+     * A Postgres that is already running, for a machine with no Docker (`npdev db provision --where private` makes
+     * one). Name a THROWAWAY database: the tests create tables in it and empty them.
+     */
+    private static final String EXISTING_URL = System.getenv("NPDEV_TEST_POSTGRES_URL");
 
     private PostgresTestSupport() {
     }
@@ -68,18 +72,23 @@ public final class PostgresTestSupport {
         }
     }
 
-    public static String jdbcUrlForEvidence() {
-        return POSTGRES.getJdbcUrl();
-    }
-
     private static DataSource createDataSource() {
-        POSTGRES.start();
         PGSimpleDataSource dataSource = new PGSimpleDataSource();
-        dataSource.setServerNames(new String[]{POSTGRES.getHost()});
-        dataSource.setPortNumbers(new int[]{POSTGRES.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)});
-        dataSource.setDatabaseName(POSTGRES.getDatabaseName());
-        dataSource.setUser(POSTGRES.getUsername());
-        dataSource.setPassword(POSTGRES.getPassword());
+        if (isPresent(EXISTING_URL)) {
+            dataSource.setUrl(EXISTING_URL);
+            dataSource.setUser(System.getenv("NPDEV_TEST_POSTGRES_USER"));
+            dataSource.setPassword(System.getenv("NPDEV_TEST_POSTGRES_PASSWORD"));
+            // Some tests read the server's own words, and a local server speaks the computer's language.
+            dataSource.setOptions("-c lc_messages=C");
+            return dataSource;
+        }
+        PostgreSQLContainer<?> postgres = createContainer();
+        postgres.start();
+        dataSource.setServerNames(new String[]{postgres.getHost()});
+        dataSource.setPortNumbers(new int[]{postgres.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)});
+        dataSource.setDatabaseName(postgres.getDatabaseName());
+        dataSource.setUser(postgres.getUsername());
+        dataSource.setPassword(postgres.getPassword());
         return dataSource;
     }
 

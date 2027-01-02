@@ -147,5 +147,27 @@ allowed("the manager confirms a second order", "mgr", ORDERS, spare, {"status": 
 refused_delete("the rep removing a line of a CONFIRMED order", "rep", LINES, spare_line.get("id"))
 refused_delete("the rep deleting a CONFIRMED order", "rep", ORDERS, spare)
 
+# Every status change says who may make it. Each move below is tried by a role it must refuse, then made by a role it
+# allows, on a record of its own.
+def new_order(tag):
+    return make("rep", ORDERS, {"orderNumber": tag + R, "customerId": customer.get("id")}).get("id")
+
+
+def new_invoice(tag):
+    return make("acct", INVOICES, {"invoiceNumber": tag + R, "orderId": oid, "customerId": customer.get("id"),
+                                   "amount": 10, "dueDate": "2027-12-31T00:00:00Z"}).get("id")
+
+
+target = new_order("TC")
+for who in ("acct", "plain"):
+    refused(f"{who} cancelling a DRAFT order", who, ORDERS, target, {"status": "CANCELLED"})
+allowed("the manager cancels a DRAFT order", "mgr", ORDERS, target, {"status": "CANCELLED"})
+for status in ("PAID", "VOID"):
+    target = new_invoice("T" + status)
+    for who in ("rep", "plain"):
+        refused(f"{who} moving an ISSUED invoice to {status}", who, INVOICES, target, {"status": status})
+    allowed(f"the manager moves an ISSUED invoice to {status}", "mgr", INVOICES, target, {"status": status})
+allowed("the accountant voids an ISSUED invoice", "acct", INVOICES, new_invoice("TA"), {"status": "VOID"})
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

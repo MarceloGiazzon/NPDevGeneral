@@ -18,11 +18,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummaryStore {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -35,6 +38,12 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
      * a claimant that crashes mid-resume does not block that row for long.
      */
     private static final long DEFAULT_CLAIM_LEASE_MILLIS = 30_000L;
+
+    private static final System.Logger LOG = System.getLogger(JdbcFlowInstanceStore.class.getName());
+
+    /** The resume sweep reads the same rows every few seconds: each unreadable one is logged once. */
+    private static final int MAX_REPORTED_UNREADABLE = 1_000;
+    private final Set<String> reportedUnreadable = ConcurrentHashMap.newKeySet();
 
     private final DataSource dataSource;
     private final ObjectMapper objectMapper;
@@ -143,11 +152,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, effectiveLimit);
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying waiting flow instances", exception);
@@ -182,11 +187,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
             statement.setTimestamp(2, new Timestamp(nowEpochMs));
             statement.setInt(3, effectiveLimit);
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying resume-eligible waiting instances", exception);
@@ -255,11 +256,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
             select.setTimestamp(2, now);
             select.setTimestamp(3, now);
             try (ResultSet resultSet = select.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         }
     }
@@ -315,11 +312,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
                 statement.setInt(pageIndex++, pageValue);
             }
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying stale waiting instances", exception);
@@ -386,11 +379,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
             statement.setString(1, effectiveTenantId);
             statement.setString(2, correlationId);
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying flow instances by correlation", exception);
@@ -609,11 +598,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, filterValue);
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying waiting flow instances", exception);
@@ -634,11 +619,7 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
                 statement.setInt(pageIndex++, pageValue);
             }
             try (ResultSet resultSet = statement.executeQuery()) {
-                List<FlowInstance> out = new ArrayList<>();
-                while (resultSet.next()) {
-                    out.add(readInstance(resultSet));
-                }
-                return List.copyOf(out);
+                return readInstances(resultSet);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying scoped flow instances", exception);
@@ -668,6 +649,26 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
         } catch (SQLException exception) {
             throw new IllegalStateException("Failed querying execution summaries", exception);
         }
+    }
+
+    /**
+     * Every row that can be read. One that cannot is left out and logged once, so it does not stop the others from being
+     * listed and resumed; {@link #findByExecutionId} still reports it.
+     */
+    private List<FlowInstance> readInstances(ResultSet resultSet) throws SQLException {
+        List<FlowInstance> out = new ArrayList<>();
+        while (resultSet.next()) {
+            try {
+                out.add(readInstance(resultSet));
+            } catch (RuntimeException unreadable) {
+                String executionId = resultSet.getString("execution_id");
+                if (reportedUnreadable.size() < MAX_REPORTED_UNREADABLE && reportedUnreadable.add(executionId)) {
+                    LOG.log(System.Logger.Level.ERROR, "Flow instance " + executionId
+                            + " cannot be read and is left out, so it will not resume: " + unreadable.getMessage());
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 
     private FlowInstance readInstance(ResultSet resultSet) throws SQLException {
@@ -729,7 +730,8 @@ public class JdbcFlowInstanceStore implements FlowInstanceStore, ExecutionSummar
         }
         try {
             Map<String, Object> parsed = objectMapper.readValue(stateJson, MAP_TYPE);
-            return Map.copyOf(new LinkedHashMap<>(parsed));
+            // Map.copyOf refuses a null value, and a field nobody filled in is one.
+            return Collections.unmodifiableMap(new LinkedHashMap<>(parsed));
         } catch (Exception exception) {
             throw new IllegalStateException("Failed deserializing flow instance state", exception);
         }

@@ -2,9 +2,9 @@
   "$schema": "../../schemas/pack.schema.json",
   "dslVersion": "3.0.0",
   "pack": "inventory",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "namespace": "com.npdev.inventory",
-  "description": "NPDev inventory and warehouse pack: warehouses, storage locations, products and a stock-movement ledger. What is stocked lives in the products pack (products::Product); this pack keeps only the stock data about a product (minimum stock) in a StockItem satellite pointing back to it, and every movement points at the product itself. A person with the 'stockkeeper' role records movements (receipt, issue, transfer, adjustment in/out) as DRAFT and posts them; only POSTED movements count towards stock, and a posted movement is undone by reversing it, not by editing it (the pack does not yet refuse an edit); a posted or reversed movement cannot be deleted. A person with the 'inventoryManager' role does the same and also maintains warehouses, locations and products. The two roles are logical: the importing app binds them to its own role names with provides.roleBindings { \"stockkeeper\": ..., \"inventoryManager\": ... } (composition refuses when either is unbound) and grants those roles read/create/update on the pack's concepts in its own roles[] (manager: also delete; stockkeeper: read-only on warehouses, locations and products). On-hand stock is derived (queries StockByProduct and StockByProductLocation), not stored, so it cannot drift from the ledger. NOT enforced by the pack: a movement that would take a location below zero (that needs a read of the current balance inside the posting transaction); the rules sheet lists it as a rule for the importing app to add. Numeric bounds and the per-warehouse unique location code are declared as invariants (enforced today) in addition to field min and the unique index, because field.min/max and compound unique indexes are not yet enforced by the platform (REG-255, REG-257).",
+  "description": "NPDev inventory and warehouse pack: warehouses, storage locations, products and a stock-movement ledger. What is stocked lives in the products pack (products::Product); this pack keeps only the stock data about a product (minimum stock) in a StockItem satellite pointing back to it, and every movement points at the product itself. A person with the 'stockkeeper' role records movements (receipt, issue, transfer, adjustment in/out) as DRAFT and posts them; only POSTED movements count towards stock, and a posted movement is undone by reversing it, not by editing it (the pack does not yet refuse an edit); a posted or reversed movement cannot be deleted. A person with the 'inventoryManager' role does the same, is the only one who reverses a posted movement, and also maintains warehouses, locations and products. The two roles are logical: the importing app binds them to its own role names with provides.roleBindings { \"stockkeeper\": ..., \"inventoryManager\": ... } (composition refuses when either is unbound) and grants those roles read/create/update on the pack's concepts in its own roles[] (manager: also delete; stockkeeper: read-only on warehouses, locations and products). On-hand stock is derived (queries StockByProduct and StockByProductLocation), not stored, so it cannot drift from the ledger. NOT enforced by the pack: a movement that would take a location below zero (that needs a read of the current balance inside the posting transaction); the rules sheet lists it as a rule for the importing app to add. Numeric bounds and the per-warehouse unique location code are declared as invariants (enforced today) in addition to field min and the unique index, because field.min/max and compound unique indexes are not yet enforced by the platform (REG-255, REG-257).",
   "category": "other",
   "author": "NPDev",
   "packs": [
@@ -21,7 +21,7 @@
       "One product per movement line (no multi-line documents). A receipt of ten products is ten movements sharing a document reference.",
       "No lots, serial numbers, expiry dates or cost/valuation. Quantities only. Say which of these your domain needs first.",
       "Units are labels only; there is no conversion between box and unit.",
-      "Who may post and who may reverse is not separated: both roles may do both. If reversing should need a manager, say so.",
+      "Both roles post and cancel a draft movement; only the inventory manager reverses a posted one. If posting should also need a manager, say so.",
       "Today, numeric bounds and the per-warehouse location-code uniqueness are enforced through the rules above; the field-level min/max and unique-index declarations are repeated for documentation only because the platform does not enforce them yet."
     ]
   },
@@ -386,19 +386,22 @@
             "from": "DRAFT",
             "to": "POSTED",
             "event": "StockMovementPosted",
-            "actionLabel": "Post"
+            "actionLabel": "Post",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('inventoryManager')) || $user.roles.contains(role('stockkeeper'))"
           },
           {
             "from": "DRAFT",
             "to": "CANCELLED",
             "event": "StockMovementCancelled",
-            "actionLabel": "Cancel"
+            "actionLabel": "Cancel",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('inventoryManager')) || $user.roles.contains(role('stockkeeper'))"
           },
           {
             "from": "POSTED",
             "to": "REVERSED",
             "event": "StockMovementReversed",
-            "actionLabel": "Reverse"
+            "actionLabel": "Reverse",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('inventoryManager'))"
           }
         ]
       },

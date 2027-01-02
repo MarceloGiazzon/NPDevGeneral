@@ -213,12 +213,13 @@ public final class PostgresPersistenceCapabilityAdapter
                 throw new IllegalArgumentException(
                         "PERSISTENCE_RECORD_NOT_FOUND: no " + table + " record with id " + id + " to update");
             }
+            boolean versionMoves = false;
             if (creating) {
                 applyCreateDefaults(concept, runtimeRecord, flowActor);
             } else {
                 // REG-263: a written-over row moves to the next version, whatever the write mode, so a form opened
                 // before the write is refused instead of undoing it.
-                bumpVersion(connection, table, tableColumns, idColumn, id, runtimeRecord);
+                versionMoves = bumpVersion(connection, table, tableColumns, idColumn, id, runtimeRecord);
             }
             applyFieldRules(concept, runtimeRecord);
             enforceLifecycleTransition(connection, concept, table, tableColumns, id, runtimeRecord,
@@ -233,25 +234,30 @@ public final class PostgresPersistenceCapabilityAdapter
             // The same for the id: the row written is the row the ownership check looked at, not another one named by a
             // second spelling ("ID") in the payload.
             sqlRecord.put(idColumn, id);
-            // A write over a row moves its row_version, as every ConceptStore write does (the in-memory adapter goes
-            // through one): a save holding the version read before this write is then refused instead of undoing it.
-            if (!creating && tableColumns.hasColumn(ROW_VERSION_COLUMN)) {
-                sqlRecord.put(tableColumns.columnName(ROW_VERSION_COLUMN),
-                        nextRowVersion(connection, table, tableColumns, idColumn, id));
-            }
 
             List<String> columns = new ArrayList<>(sqlRecord.keySet());
             ensureColumnFirst(columns, idColumn);
 
             // A row that appears after the check above still ends as a unique violation when only an insert is allowed.
-            UpsertPlan plan = insertOnly
-                    ? buildInsertPlan(connection, table, columns)
-                    : buildUpsertPlan(connection, table, columns, idColumn);
+            UpsertPlan plan;
+            if (!creating) {
+                plan = buildUpdatePlan(connection, table, columns, idColumn, tableColumns, versionMoves,
+                        tenantScoped ? tableColumns.columnName(TENANT_COLUMN) : null,
+                        deletionMarkColumn(concept, tableColumns));
+                if (plan == null) {
+                    return immutableRecord(runtimeRecord);
+                }
+            } else {
+                plan = insertOnly
+                        ? buildInsertPlan(connection, table, columns)
+                        : buildUpsertPlan(connection, table, columns, idColumn);
+            }
             Map<String, String> dslTypeByColumn = dslTypeByColumn(concept, table, tableColumns);
             // UpsertPlan's execution rule, in one place: run the steps in order and STOP after the
             // first that affects a row. One step is "just run it" (the engines whose native upsert
             // can name its conflict target); two steps are UPDATE-then-INSERT, where the INSERT runs
             // only when the UPDATE matched nothing -- i.e. the row is not there yet (STOR-11).
+            boolean written = false;
             for (UpsertPlan.Step step : plan.steps()) {
                 try (PreparedStatement ps = connection.prepareStatement(step.sql())) {
                     int idx = 1;
@@ -261,9 +267,14 @@ public final class PostgresPersistenceCapabilityAdapter
                         ps.setObject(idx++, bindable(ps, value));
                     }
                     if (ps.executeUpdate() > 0) {
+                        written = true;
                         break;
                     }
                 }
+            }
+            if (!creating && !written) {
+                throw new IllegalArgumentException("PERSISTENCE_RECORD_NOT_FOUND: the " + table + " record with id "
+                        + id + " was removed while it was being updated");
             }
             return immutableRecord(runtimeRecord);
 
@@ -300,45 +311,35 @@ public final class PostgresPersistenceCapabilityAdapter
     private static final String VERSION_FIELD = "version";
     private static final String ROW_VERSION_COLUMN = "row_version";
 
-    private long nextRowVersion(Connection connection, String table, TableColumns tableColumns, String idColumn,
-                                Object id) throws SQLException {
-        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
-                "SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, tableColumns.columnName(ROW_VERSION_COLUMN));
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs != null && rs.next() && rs.getObject(1) instanceof Number stored ? stored.longValue() + 1 : 0L;
-            }
-        }
-    }
-
     /**
      * REG-263: a write over a row changes it, so its {@code version} moves to the next value the way the REST PUT's
      * does. A higher version the caller named is kept; one read before never moves the row back. Leaves the record
-     * alone when the table keeps no version, or the stored value is not a number.
+     * alone when the table keeps no version, or the stored value is not a number. True when the version moves by one:
+     * the statement then adds it to what is stored, so two writes at once each count.
      */
-    private void bumpVersion(Connection connection, String table, TableColumns tableColumns, String idColumn,
+    private boolean bumpVersion(Connection connection, String table, TableColumns tableColumns, String idColumn,
                              Object id, Map<String, Object> runtimeRecord) throws SQLException {
         if (!tableColumns.hasColumn(VERSION_FIELD)) {
-            return;
+            return false;
         }
         String versionColumn = tableColumns.columnName(VERSION_FIELD);
-        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
-                "SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, versionColumn);
+        String sql = named("SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, versionColumn);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs == null || !rs.next()) {
-                    return;
+                    return false;
                 }
                 Object stored = rs.getObject(1);
                 long current = stored instanceof Number number ? number.longValue() : 0L;
                 if ((stored == null || stored instanceof Number)
                         && !(runtimeRecord.get(VERSION_FIELD) instanceof Number named && named.longValue() > current)) {
                     runtimeRecord.put(VERSION_FIELD, current + 1);
+                    return true;
                 }
             }
         }
+        return false;
     }
 
     /** Who owns the row an id points at, as far as the caller's tenant is concerned (TEN-1). DELETED is a soft-deleted
@@ -386,7 +387,7 @@ public final class PostgresPersistenceCapabilityAdapter
     private RowOwnership rowOwnership(Connection connection, String table, TableColumns tableColumns,
                                       String idColumn, Object id, String tenantId, String deletionMark) throws SQLException {
         String tenantColumn = tenantId == null ? null : tableColumns.columnName(TENANT_COLUMN);
-        String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+        String sql = named(
                 "SELECT {0}" + (tenantColumn == null ? "" : ", {2}") + (deletionMark == null ? "" : ", {3}")
                         + " FROM {1} WHERE {0} = ?", idColumn, table, tenantColumn, deletionMark);
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
@@ -439,8 +440,8 @@ public final class PostgresPersistenceCapabilityAdapter
         String previousValue = null;
         boolean rowExists = false;
         // TEN-1: on a tenant-scoped save the previous state is read from the caller's own row only.
-        String sql = "SELECT " + statusColumn + " FROM " + table + " WHERE " + idColumn + " = ?"
-                + (tenantId == null ? "" : " AND " + tableColumns.columnName(TENANT_COLUMN) + " = ?");
+        String sql = "SELECT " + quoted(statusColumn) + " FROM " + quoted(table) + " WHERE " + quoted(idColumn) + " = ?"
+                + (tenantId == null ? "" : " AND " + quoted(tableColumns.columnName(TENANT_COLUMN)) + " = ?");
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
             if (tenantId != null) {
@@ -623,8 +624,8 @@ public final class PostgresPersistenceCapabilityAdapter
         try (Connection c = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(c, table);
             String idColumn = resolveIdColumn(table, tableColumns);
-            String sql = "select " + selectListSql(concept, table, tableColumns, idColumn) + " from " + table
-                    + " where " + idColumn + " = ?";
+            String sql = "select " + selectListSql(concept, table, tableColumns, idColumn) + " from " + quoted(table)
+                    + " where " + quoted(idColumn) + " = ?";
 
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
@@ -652,7 +653,7 @@ public final class PostgresPersistenceCapabilityAdapter
             Map<String, String> dslTypeByColumn = dslTypeByColumn(concept, table, tableColumns);
 
             StringBuilder sql = new StringBuilder("select ").append(selectListSql(concept, table, tableColumns))
-                    .append(" from ").append(table);
+                    .append(" from ").append(quoted(table));
             List<Object> params = new ArrayList<>();
 
             if (!sqlCriteria.isEmpty()) {
@@ -664,7 +665,7 @@ public final class PostgresPersistenceCapabilityAdapter
                     }
                     first = false;
                     String column = entry.getKey();
-                    sql.append(column).append(" = ?");
+                    sql.append(quoted(column)).append(" = ?");
                     params.add(coerceValueForColumn(column, entry.getValue(), dslTypeByColumn.get(column)));
                 }
             }
@@ -726,7 +727,7 @@ public final class PostgresPersistenceCapabilityAdapter
                 return TenantScope.DEFAULT_TENANT_ID;
             }
             String idColumn = resolveIdColumn(table, tableColumns);
-            String sql = SqlIdentifierSupport.sqlWithIdentifiers(
+            String sql = named(
                     "SELECT {2} FROM {1} WHERE {0} = ?", idColumn, table, tableColumns.columnName(TENANT_COLUMN));
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
@@ -746,7 +747,7 @@ public final class PostgresPersistenceCapabilityAdapter
         try (Connection c = dataSource.getConnection()) {
             TableColumns tableColumns = resolveTableColumns(c, table);
             String idColumn = resolveIdColumn(table, tableColumns);
-            String sql = "delete from " + table + " where " + idColumn + " = ?";
+            String sql = "delete from " + quoted(table) + " where " + quoted(idColumn) + " = ?";
 
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
@@ -771,7 +772,7 @@ public final class PostgresPersistenceCapabilityAdapter
             String column = resolveCriteriaColumn(table, fieldName, tableColumns);
             // Existence probe: any matching row answers it, so no ORDER BY and no offset.
             String sql = dialect.rowLimited(
-                    "select 1 from " + table + " where " + column + " = ? ", 1).stripTrailing();
+                    "select 1 from " + quoted(table) + " where " + quoted(column) + " = ? ", 1).stripTrailing();
 
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(
@@ -841,7 +842,7 @@ public final class PostgresPersistenceCapabilityAdapter
             String tenantColumn = tableColumns.columnName(TENANT_COLUMN);
             // The tenant column is filtered on, not selected: a flow's row keeps the shape the unscoped read gives.
             String sql = "select " + selectListSql(concept, table, tableColumns, idColumn)
-                    + " from " + table + " where " + idColumn + " = ? and " + tenantColumn + " = ?";
+                    + " from " + quoted(table) + " where " + quoted(idColumn) + " = ? and " + quoted(tenantColumn) + " = ?";
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
                 ps.setString(2, scope.tenantId());
@@ -884,8 +885,8 @@ public final class PostgresPersistenceCapabilityAdapter
                 return deleteRow(concept, id);
             }
             String idColumn = resolveIdColumn(table, tableColumns);
-            String sql = "delete from " + table + " where " + idColumn + " = ? and "
-                    + tableColumns.columnName(TENANT_COLUMN) + " = ?";
+            String sql = "delete from " + quoted(table) + " where " + quoted(idColumn) + " = ? and "
+                    + quoted(tableColumns.columnName(TENANT_COLUMN)) + " = ?";
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(idColumn, id)));
                 ps.setString(2, scope.tenantId());
@@ -911,8 +912,8 @@ public final class PostgresPersistenceCapabilityAdapter
                 return exists(concept, field, value);
             }
             String column = resolveCriteriaColumn(table, fieldName, tableColumns);
-            String sql = dialect.rowLimited("select 1 from " + table + " where " + column + " = ? and "
-                    + tableColumns.columnName(TENANT_COLUMN) + " = ? ", 1).stripTrailing();
+            String sql = dialect.rowLimited("select 1 from " + quoted(table) + " where " + quoted(column) + " = ? and "
+                    + quoted(tableColumns.columnName(TENANT_COLUMN)) + " = ? ", 1).stripTrailing();
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.setObject(1, bindable(ps, coerceValueForColumn(
                         column, value, dslTypeByColumn(concept, table, tableColumns).get(column))));
@@ -1157,7 +1158,8 @@ public final class PostgresPersistenceCapabilityAdapter
         if (columns.isEmpty()) {
             return "*";
         }
-        return String.join(", ", columns);
+        return columns.stream().map(this::quoted)
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     private static String resolveColumn(String table, String runtimeField, TableColumns tableColumns) {
@@ -1210,6 +1212,25 @@ public final class PostgresPersistenceCapabilityAdapter
             dbRecord.put(SqlIdentifierSupport.safeSqlIdentifier(entry.getKey()), entry.getValue());
         }
         return dbRecord;
+    }
+
+    /** One plain name as this engine writes it: quoted when the engine reserves the word. */
+    private String quoted(String name) {
+        return dialect.identifier(SqlIdentifierSupport.requirePlainIdentifier(name));
+    }
+
+    /**
+     * {@code SqlIdentifierSupport.sqlWithIdentifiers} with each name also quoted when this engine reserves it: a table
+     * named {@code rows} or a column named {@code order} is otherwise a syntax error.
+     */
+    private String named(String template, String... names) {
+        String sql = template;
+        for (int i = 0; i < names.length; i++) {
+            if (names[i] != null) {
+                sql = sql.replace("{" + i + "}", quoted(names[i]));
+            }
+        }
+        return sql;
     }
 
     /**
@@ -1380,6 +1401,51 @@ public final class PostgresPersistenceCapabilityAdapter
     private static UpsertPlan buildUpsertPlan(Connection connection, String table, List<String> columns, String idColumn) {
         SqlDialect connectionDialect = SqlDialects.forConnection(connection);
         return connectionDialect.upsert().planFor(table, List.of(idColumn), columns);
+    }
+
+    /**
+     * A save over a row that is there: a plain {@code UPDATE} of the columns it carries, never the upsert. Postgres
+     * checks NOT NULL on the row an {@code INSERT ... ON CONFLICT} would add before it looks for the conflict, so a
+     * step sending one field was refused for the required fields it did not send. {@code row_version} moves as every
+     * ConceptStore write moves it: a save holding the version read before this write is then refused instead of undoing
+     * it. The tenant and the deletion mark are in the condition, so a row that changed since the ownership check is not
+     * written. Null when there is nothing to change.
+     */
+    private static UpsertPlan buildUpdatePlan(Connection connection, String table, List<String> columns, String idColumn,
+                                              TableColumns tableColumns, boolean versionMoves, String tenantColumn,
+                                              String deletionMark) {
+        SqlDialect connectionDialect = SqlDialects.forConnection(connection);
+        String rowVersion = tableColumns.hasColumn(ROW_VERSION_COLUMN) ? tableColumns.columnName(ROW_VERSION_COLUMN) : null;
+        String version = versionMoves ? tableColumns.columnName(VERSION_FIELD) : null;
+        List<String> bound = new ArrayList<>();
+        List<String> terms = new ArrayList<>();
+        for (String column : columns) {
+            if (!column.equals(idColumn) && !column.equals(rowVersion) && !column.equals(version)) {
+                terms.add(connectionDialect.identifier(column) + " = ?");
+                bound.add(column);
+            }
+        }
+        for (String counter : new String[] {version, rowVersion}) {
+            if (counter != null) {
+                String name = connectionDialect.identifier(counter);
+                terms.add(name + " = COALESCE(" + name + ", 0) + 1");
+            }
+        }
+        if (terms.isEmpty()) {
+            return null;
+        }
+        String where = connectionDialect.identifier(idColumn) + " = ?";
+        bound.add(idColumn);
+        if (tenantColumn != null) {
+            String tenant = connectionDialect.identifier(tenantColumn);
+            where += " AND (" + tenant + " = ? OR " + tenant + " IS NULL)";
+            bound.add(tenantColumn);
+        }
+        if (deletionMark != null) {
+            where += " AND " + connectionDialect.identifier(deletionMark) + " IS NULL";
+        }
+        return UpsertPlan.single("UPDATE " + connectionDialect.identifier(table) + " SET " + String.join(", ", terms)
+                + " WHERE " + where, bound);
     }
 
     /** A plain insert, for a save that may only add a row: an existing one is then a unique violation on every engine. */

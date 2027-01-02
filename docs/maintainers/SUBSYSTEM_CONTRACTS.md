@@ -357,6 +357,8 @@ CLAUDE.md in one line each. The text below is verbatim from CLAUDE.md as it stoo
   `run-docker-linux-proof.ps1` check it and skip cleanly instead of pulling Docker.
   **`CI=true` always bypasses the profile**, so CI coverage is untouched. To opt in for one run:
   `NPDEV_TEST_PROFILE_ENGINES=postgres`, or `-Force` on the two proof scripts, or edit the file.
+  With no Docker, `NPDEV_TEST_POSTGRES_URL` (plus `_USER`, `_PASSWORD`) points the kernel adapter tests at a server already
+  running: a THROWAWAY database, since they empty tables in it.
 
 ### Session prep and close, skills, restaging jars, the AppGen jar cache
 

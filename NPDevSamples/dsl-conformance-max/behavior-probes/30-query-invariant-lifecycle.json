@@ -312,7 +312,7 @@
     },
     {
       "id": "qil-invariant-update-rejected-row-unchanged",
-      "description": "An UPDATE that would violate PositiveQuantity is refused (422 invariant_failed) and the stored row keeps its previous quantity and version - the invariant is not create-only.",
+      "description": "An UPDATE that would violate PositiveQuantity is refused (422 invariant_failed) and the stored row keeps its previous quantity and version - the invariant is not create-only. The valid update then moves the version on: by how much depends on the store, because this concept's update flow writes the row too.",
       "keywords": [
         "concept.invariants",
         "invariant.name",
@@ -386,7 +386,9 @@
             "status": 200,
             "json": {
               "$.quantity": 9,
-              "$.version": 1
+              "$.version": {
+                "gt": 0
+              }
             }
           },
           "stopOnFail": false

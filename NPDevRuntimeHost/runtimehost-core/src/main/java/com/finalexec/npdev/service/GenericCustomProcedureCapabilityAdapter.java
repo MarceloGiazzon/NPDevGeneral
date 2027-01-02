@@ -6,6 +6,7 @@ import com.npdev.kernel.CapabilityResult;
 import com.npdev.kernel.ports.CapabilityAdapter;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -58,7 +59,8 @@ public final class GenericCustomProcedureCapabilityAdapter implements Capability
         output.put("executedAt", Instant.EPOCH.toString());
         output.put("input", payload);
         if (contextState != null && !contextState.isEmpty()) {
-            output.put("contextState", Map.copyOf(contextState));
+            // The flow state holds nulls where a step found nothing; Map.copyOf would refuse them.
+            output.put("contextState", Collections.unmodifiableMap(new LinkedHashMap<>(contextState)));
         }
         return CapabilityResult.success(Map.copyOf(output));
     }

@@ -4,6 +4,7 @@ import com.npdev.kernel.ExecutionContext;
 import com.npdev.kernel.execution.FlowInstance;
 import com.npdev.kernel.ports.ExecutionRedactionPolicy;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -87,7 +88,8 @@ public final class DefaultExecutionRedactionPolicy implements ExecutionRedaction
                 redacted.put(key, MASKED);
             }
         }
-        return Map.copyOf(redacted);
+        // An allowlisted key can hold null, which Map.copyOf refuses: one execution would fail the whole list.
+        return Collections.unmodifiableMap(redacted);
     }
 
     private static Object operationalValueOrMasked(String key, Object value) {

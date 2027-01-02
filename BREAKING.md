@@ -6,6 +6,10 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-02 - built-in pack inventory is 4.0.0: only the inventory manager reverses a posted movement
+
+Every status change of the `sales`, `purchasing` and `inventory` packs now declares who may make it. In `inventory` a stockkeeper no longer reverses a posted movement (an inventoryManager or ADMIN does); posting and cancelling a draft are unchanged, and in `sales` and `purchasing` the new guards name the roles that could already write the record. An app that imports `inventory@^3` moves to `^4`; no data changes.
+
 ## 2027-01-01 - assistant tokens work only on `/api/mcp`; social sign-in creates no accounts by default
 
 An OAuth or `/api/agent/mcp-token` token is refused outside `/api/mcp` and dies on disconnect. Social sign-in needs `NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=true` to create accounts. `X-Forwarded-For` is trusted only from this machine unless `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` is set. `AccessTokenMinter.mint` takes the client and the grant.
@@ -22,7 +26,7 @@ Before, every flow with an event `trigger` ran as the system principal, so whoev
 
 A record in a `terminal` state is changed or deleted only by ADMIN or the platform (the update or flow run that moves it into that state still finishes its own work on it); an owned composition child with no `access` rule follows its parent's; a total or group over a field the caller is not shown is refused, and a filter or sort on it finds or orders nothing; a flow cannot create a record in a state the caller chose, and a create with a taken id answers 409; a plain `persistence.save` moves `version`; a file field takes only a file descriptor, and another record's key only from someone who reads that record; persistence errors name the concept, not the table or SQL. Build the app again.
 
-## 2027-01-01 - built-in packs approvals, helpdesk, purchasing, sales 4.0.0 and inventory 3.1.0: decided records are closed
+## 2027-01-01 - built-in packs approvals, helpdesk, purchasing, sales 4.0.0 and inventory 4.0.0: decided records are closed
 
 A role granted update could approve its own request, approve or confirm its own order and change it afterwards, or delete a paid, invoiced or posted record. Status transitions now have guards and the row rules close decided records. A requester no longer approves or rejects a request; a helpdesk requester changes only a NEW unassigned ticket; a buyer changes an order only while it is DRAFT or CANCELLED and no longer marks it received (a purchasingManager does); a sales rep changes an order only while it is DRAFT or CANCELLED; only ADMIN deletes a paid, invoiced or posted record. An app that imports approvals, helpdesk, purchasing or sales with `^3` moves to `^4`; no data changes.
 

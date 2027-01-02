@@ -1846,7 +1846,8 @@ public final class GeneratedCrudRuntimeSupport {
                 : record.tenantId();
         kernelRunner.publishExternalEvent(
                 record.eventName(),
-                Map.copyOf(eventPayload),
+                // Not Map.copyOf: the row's values may be null. The event itself leaves those keys out.
+                Collections.unmodifiableMap(eventPayload),
                 record.correlationId(),
                 null,
                 ExecutionContext.of(tenantId, null)
@@ -1866,7 +1867,7 @@ public final class GeneratedCrudRuntimeSupport {
         }
         kernelRunner.publishExternalEvent(
                 eventName,
-                Map.copyOf(eventPayload),
+                Collections.unmodifiableMap(eventPayload),
                 null,
                 null,
                 resolveCurrentExecutionContext()

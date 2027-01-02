@@ -6,6 +6,7 @@ import com.npdev.kernel.events.EventEnvelope;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -133,14 +134,12 @@ public final class ScheduledEventSupport {
             return Map.of();
         }
         if (payloadValue instanceof Map<?, ?> rawMap) {
-            Map<String, Object> map = mapWithStringKeys(rawMap);
-            return map.isEmpty() ? Map.of() : Map.copyOf(map);
+            return keepingEmptyValues(mapWithStringKeys(rawMap));
         }
         if (payloadValue instanceof JsonNode jsonNode) {
             Object converted = OBJECT_MAPPER.convertValue(jsonNode, Object.class);
             if (converted instanceof Map<?, ?> convertedMap) {
-                Map<String, Object> map = mapWithStringKeys(convertedMap);
-                return map.isEmpty() ? Map.of() : Map.copyOf(map);
+                return keepingEmptyValues(mapWithStringKeys(convertedMap));
             }
             return Map.of();
         }
@@ -151,9 +150,14 @@ public final class ScheduledEventSupport {
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> parsed = OBJECT_MAPPER.readValue(jsonText, Map.class);
-            return parsed == null || parsed.isEmpty() ? Map.of() : Map.copyOf(parsed);
+            return keepingEmptyValues(parsed);
         } catch (Exception ignored) {
             return Map.of();
         }
+    }
+
+    /** A value can be null (erased personal data); Map.copyOf refuses it, and the event would go out empty. */
+    private static Map<String, Object> keepingEmptyValues(Map<String, Object> map) {
+        return map == null || map.isEmpty() ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(map));
     }
 }

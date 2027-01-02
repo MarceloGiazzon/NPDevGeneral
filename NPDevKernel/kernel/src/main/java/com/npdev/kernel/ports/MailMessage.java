@@ -1,5 +1,7 @@
 package com.npdev.kernel.ports;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +27,8 @@ public record MailMessage(
 ) {
     public MailMessage {
         to = to == null ? List.of() : List.copyOf(to);
-        templateVars = templateVars == null ? Map.of() : Map.copyOf(templateVars);
+        // A variable nobody filled in arrives as null and renders as empty text; Map.copyOf would refuse it.
+        templateVars = templateVars == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(templateVars));
         attachments = attachments == null ? List.of() : List.copyOf(attachments);
     }
 

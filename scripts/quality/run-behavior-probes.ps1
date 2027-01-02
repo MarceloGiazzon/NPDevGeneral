@@ -45,6 +45,9 @@
     skipping. -ReuseBuild reuses whatever variant was last generated -- do not mix it with a variant switch.
     Does not record cadence (enf-behavior-probes stays the InMemory default run).
 
+    postgres needs no definition file: it uses the running server of NPDEV_TEST_POSTGRES_URL / _USER / _PASSWORD. Name an
+    EMPTY throwaway database; this script never empties it, so a second run needs another one.
+
 .PARAMETER SeedSecretsFrom
     REG-384: a directory whose CONTENTS are copied into <App>\secrets before the app boots (secrets is spared by
     regeneration, so a copy outlives -ReuseBuild). For a sample that needs a credential the repo must never hold,
@@ -70,7 +73,7 @@ param(
     [string]$StopFile = "",
     [string]$Only = "",
     [switch]$LiveFieldVariant,
-    [ValidateSet("", "h2local")]
+    [ValidateSet("", "h2local", "postgres")]
     [string]$StorageVariant = "",
     [switch]$RestartRevisionVariant,
     [string]$SeedSecretsFrom = "",
@@ -227,13 +230,29 @@ if (-not (Test-PortFree -PortNumber $Port)) {
     throw "Port $Port is already in use; refusing to start (this runner never kills a process it did not start)."
 }
 
+# -StorageVariant postgres: the definition of the running server the caller named, written outside the repo.
+function New-PostgresDbDefinition {
+    if ([string]$env:NPDEV_TEST_POSTGRES_URL -notmatch '^jdbc:postgresql://([^:/]+):(\d+)/([A-Za-z0-9_]+)$') {
+        throw "-StorageVariant postgres needs NPDEV_TEST_POSTGRES_URL=jdbc:postgresql://<host>:<port>/<empty throwaway database>, with NPDEV_TEST_POSTGRES_USER and NPDEV_TEST_POSTGRES_PASSWORD."
+    }
+    $definition = [ordered]@{
+        database = [ordered]@{ engine = "Postgres"; databaseName = $Matches[3]; createInternalTables = $true; createBusinessTables = $true; externallyProvisioned = $false; host = $Matches[1]; port = [int]$Matches[2]; username = $env:NPDEV_TEST_POSTGRES_USER; password = $env:NPDEV_TEST_POSTGRES_PASSWORD }
+        schemaLifecycle = [ordered]@{ strategy = "KeepExistingIfCompatible"; allowDestructiveRecreate = $false; destructiveRecreateConfirmation = ""; scope = "NpdevOwnedTablesOnly" }
+    }
+    New-Item -ItemType Directory -Force -Path $sample.RunOutputRoot | Out-Null
+    $path = Join-Path $sample.RunOutputRoot "behavior-probes-postgres.db.definition.json"
+    $definition | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+    return $path
+}
+
 # Generate + build the sample (from its own Input/, or from a materialised revision's -InputRoot) into its Output.
 function Invoke-SampleGenerateAndBuild {
     param([string]$InputRoot = "", [string]$StageSuffix = "")
     Write-Section ("Generating $SampleId" + $(if ($InputRoot) { " from $InputRoot" } else { "" }))
     $generateArgs = @("-SampleId", $SampleId)
     if (-not [string]::IsNullOrWhiteSpace($StorageVariant)) {
-        $generateArgs += @("-DbDefinitionPath", (Join-Path $repoRoot "NPDevSamples\$SampleId\variants\$StorageVariant\db.definition.json"))
+        $dbDefinition = if ($StorageVariant -eq "postgres") { New-PostgresDbDefinition } else { Join-Path $repoRoot "NPDevSamples\$SampleId\variants\$StorageVariant\db.definition.json" }
+        $generateArgs += @("-DbDefinitionPath", $dbDefinition)
     }
     if (-not [string]::IsNullOrWhiteSpace($InputRoot)) { $generateArgs += @("-InputRoot", $InputRoot) }
     & pwsh -NoProfile -File (Join-Path $repoRoot "NPDevSamples\scripts\generate-sample-app.ps1") @generateArgs | Out-Host

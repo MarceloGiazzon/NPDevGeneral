@@ -2,6 +2,8 @@ package com.npdev.kernel.ports;
 
 import com.npdev.kernel.FlowStepDefinition;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -93,11 +95,8 @@ public interface InvariantEngine {
             if (checkpoint == null) {
                 throw new IllegalArgumentException("checkpoint must be non-null");
             }
-            if (state == null) {
-                state = Map.of();
-            } else {
-                state = Map.copyOf(state);
-            }
+            // A flow state holds a null wherever a step found nothing; Map.copyOf would refuse it.
+            state = state == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(state));
         }
     }
 
@@ -117,7 +116,7 @@ public interface InvariantEngine {
             }
             invariantRefs = List.copyOf(invariantRefs);
             metadata = Objects.requireNonNull(metadata, "metadata");
-            state = state == null ? Map.of() : Map.copyOf(state);
+            state = state == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(state));
         }
     }
 

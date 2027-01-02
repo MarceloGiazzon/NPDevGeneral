@@ -1,6 +1,7 @@
 package com.npdev.runtime.support.crud.scheduling;
 
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -30,7 +31,7 @@ public record ScheduledEventRecord(
     public ScheduledEventRecord {
         payload = payload == null || payload.isEmpty()
                 ? Map.of()
-                : Map.copyOf(new LinkedHashMap<>(payload));
+                : Collections.unmodifiableMap(new LinkedHashMap<>(payload));
     }
 
     public Map<String, Object> toMap() {

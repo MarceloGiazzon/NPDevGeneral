@@ -514,42 +514,44 @@ final class ResumeCoordinator {
             if (waitingInstance == null || waitingInstance.status() != FlowInstanceStatus.WAITING_EVENT) {
                 continue;
             }
-            List<FlowStateCodec.ParallelAwaitSlot> parallelSlots = FlowStateCodec.resolveOutstandingParallelAwaitSlots(
-                    waitingInstance.executionId(), waitingInstance.state());
-            boolean hasCandidateEvent;
-            if (!parallelSlots.isEmpty()) {
-                // B15(B): N outstanding per-iteration slots -- any ONE having a satisfying event
-                // available is enough to attempt a resume (resumeExecution re-enters the step and
-                // resolves whichever slots it can; still-outstanding ones simply re-park).
-                hasCandidateEvent = hasAnyResolvableParallelAwaitSlot(runner, waitingInstance, parallelSlots);
-            } else {
-                KernelRunner.WaitCriteria waitCriteria = resolveWaitCriteria(waitingInstance);
-                if (waitCriteria.awaitEventName() == null || waitCriteria.awaitEventName().isBlank()) {
+            // What decides whether to resume is inside the try too: an instance that fails here backs off like one whose
+            // resume fails, and the ones after it still get their turn.
+            try {
+                List<FlowStateCodec.ParallelAwaitSlot> parallelSlots = FlowStateCodec.resolveOutstandingParallelAwaitSlots(
+                        waitingInstance.executionId(), waitingInstance.state());
+                boolean hasCandidateEvent;
+                if (!parallelSlots.isEmpty()) {
+                    // B15(B): N outstanding per-iteration slots -- any ONE having a satisfying event
+                    // available is enough to attempt a resume (resumeExecution re-enters the step and
+                    // resolves whichever slots it can; still-outstanding ones simply re-park).
+                    hasCandidateEvent = hasAnyResolvableParallelAwaitSlot(runner, waitingInstance, parallelSlots);
+                } else {
+                    KernelRunner.WaitCriteria waitCriteria = resolveWaitCriteria(waitingInstance);
+                    if (waitCriteria.awaitEventName() == null || waitCriteria.awaitEventName().isBlank()) {
+                        FlowInstance latest = runner.flowInstanceStore.findByExecutionId(waitingInstance.executionId())
+                                .orElse(waitingInstance);
+                        persistResumeBackoff(runner, latest, QUIET_WAIT_ERROR_CODE, KernelRunner.nowEpochMillis());
+                        continue;
+                    }
+                    hasCandidateEvent = findAwaitedEventForInstance(runner, waitingInstance, waitCriteria, false).isPresent();
+                }
+                // R2.5 (durable await timeouts): a timed await with no candidate event yet is still
+                // "quiet" in the ordinary sense, but if its deadline has already passed it must be
+                // resumed anyway -- resumeExecution re-enters AwaitEventStep.execute, which is where
+                // the actual deadline-vs-now comparison and onTimeout branch live (see that class).
+                // FlowStateCodec.awaitDeadlineEpochMs reads the SAME _npdev.await state blob the
+                // instance was parked with, so this is naturally a no-op (null) for every untimed await
+                // and for a parallelAwait forEach (which uses a different, prefixed state key -- see
+                // that method's own javadoc), leaving their existing quiet-backoff behavior untouched.
+                boolean timeoutExpired = !hasCandidateEvent
+                        && isAwaitTimeoutExpired(waitingInstance.state(), now);
+                if (!hasCandidateEvent && !timeoutExpired) {
                     FlowInstance latest = runner.flowInstanceStore.findByExecutionId(waitingInstance.executionId())
                             .orElse(waitingInstance);
                     persistResumeBackoff(runner, latest, QUIET_WAIT_ERROR_CODE, KernelRunner.nowEpochMillis());
                     continue;
                 }
-                hasCandidateEvent = findAwaitedEventForInstance(runner, waitingInstance, waitCriteria, false).isPresent();
-            }
-            // R2.5 (durable await timeouts): a timed await with no candidate event yet is still
-            // "quiet" in the ordinary sense, but if its deadline has already passed it must be
-            // resumed anyway -- resumeExecution re-enters AwaitEventStep.execute, which is where
-            // the actual deadline-vs-now comparison and onTimeout branch live (see that class).
-            // FlowStateCodec.awaitDeadlineEpochMs reads the SAME _npdev.await state blob the
-            // instance was parked with, so this is naturally a no-op (null) for every untimed await
-            // and for a parallelAwait forEach (which uses a different, prefixed state key -- see
-            // that method's own javadoc), leaving their existing quiet-backoff behavior untouched.
-            boolean timeoutExpired = !hasCandidateEvent
-                    && isAwaitTimeoutExpired(waitingInstance.state(), now);
-            if (!hasCandidateEvent && !timeoutExpired) {
-                FlowInstance latest = runner.flowInstanceStore.findByExecutionId(waitingInstance.executionId())
-                        .orElse(waitingInstance);
-                persistResumeBackoff(runner, latest, QUIET_WAIT_ERROR_CODE, KernelRunner.nowEpochMillis());
-                continue;
-            }
 
-            try {
                 // Resume under the waiting instance's own tenant/actor, not a fresh default-role
                 // context. The awaited event is tenant-scoped, so resuming with an anonymous
                 // context would look it up under the default tenant and never match a

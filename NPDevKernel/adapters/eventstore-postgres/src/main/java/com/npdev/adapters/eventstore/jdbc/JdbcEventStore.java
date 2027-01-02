@@ -17,6 +17,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -408,7 +409,8 @@ public class JdbcEventStore implements EventStore, EventMetaStore {
         }
         try {
             Map<String, Object> value = objectMapper.readValue(json, MAP_TYPE);
-            return value == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(value));
+            // A stored event holds a null where a person's data was erased; Map.copyOf would refuse the whole read.
+            return value == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(value));
         } catch (Exception exception) {
             throw new IllegalStateException("Failed parsing event store JSON", exception);
         }
@@ -424,7 +426,7 @@ public class JdbcEventStore implements EventStore, EventMetaStore {
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 converted.put(String.valueOf(entry.getKey()), entry.getValue());
             }
-            return Map.copyOf(converted);
+            return Collections.unmodifiableMap(converted);
         }
         return Map.of();
     }

@@ -1136,7 +1136,9 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             dbRecord.putIfAbsent(shape.idColumn(), idValue(shape, record.id()));
             refuseIdOwnedByAnotherTenant(connection, shape, record, columns);
             if (!columns.has("row_version")) {
-                executeUpsert(connection, shape, dbRecord, columns);
+                if (!updateExisting(connection, shape, record, dbRecord, columns)) {
+                    executeUpsert(connection, shape, dbRecord, columns);
+                }
                 return record;
             }
             return saveVersioned(connection, shape, record, dbRecord);
@@ -1254,6 +1256,46 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
         }
     }
 
+    /**
+     * A save over a row that is there, as a plain {@code UPDATE} of the columns the record carries; false when there is
+     * none. Never the upsert: Postgres checks NOT NULL on the row an {@code INSERT ... ON CONFLICT} would add before it
+     * looks for the conflict, so a record without one of the required fields was refused although the row has it. The
+     * row version moves inside the statement, so two writes at once each count.
+     */
+    private boolean updateExisting(
+            Connection connection, ConceptShape shape, ConceptRecord record, Map<String, Object> dbRecord,
+            TableColumns columns
+    ) throws SQLException {
+        List<String> columnNames = new ArrayList<>(dbRecord.keySet());
+        columnNames.remove(shape.idColumn());
+        columnNames.remove("row_version");
+        List<String> setTerms = new ArrayList<>();
+        for (String column : columnNames) {
+            setTerms.add(sqlId(column) + " = ?");
+        }
+        if (columns.has("row_version")) {
+            setTerms.add("row_version = COALESCE(row_version, 0) + 1");
+        }
+        if (setTerms.isEmpty()) {
+            return false;
+        }
+        boolean tenantScoped = columns.has("tenant_id");
+        String sql = "UPDATE " + sqlId(shape.tableName()) + " SET " + String.join(", ", setTerms)
+                + " WHERE " + sqlId(shape.idColumn()) + " = ?" + (tenantScoped ? " AND tenant_id = ?" : "");
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            int index = 1;
+            for (String column : columnNames) {
+                bindObject(statement, index++,
+                        coerceValue(column, dbRecord.get(column), shape.dslTypeByColumn().get(column)));
+            }
+            bindObject(statement, index++, idValue(shape, record.id()));
+            if (tenantScoped) {
+                bindObject(statement, index, record.tenantId());
+            }
+            return statement.executeUpdate() > 0;
+        }
+    }
+
     private void executeUpsert(
             Connection connection, ConceptShape shape, Map<String, Object> dbRecord, TableColumns columns
     ) throws SQLException {
@@ -1295,9 +1337,13 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
             Connection connection, ConceptShape shape, ConceptRecord record, Map<String, Object> dbRecord
     ) throws SQLException {
         if (record.rowVersion() == null) {
-            long newVersion = currentRowVersion(connection, shape, record).map(version -> version + 1).orElse(0L);
-            dbRecord.put("row_version", newVersion);
-            executeUpsert(connection, shape, dbRecord, tableColumns(connection, shape.tableName()));
+            TableColumns columns = tableColumns(connection, shape.tableName());
+            Optional<Long> stored = currentRowVersion(connection, shape, record);
+            long newVersion = stored.map(version -> version + 1).orElse(0L);
+            if (stored.isEmpty() || !updateExisting(connection, shape, record, dbRecord, columns)) {
+                dbRecord.put("row_version", newVersion);
+                executeUpsert(connection, shape, dbRecord, columns);
+            }
             return new ConceptRecord(record.conceptName(), record.id(), record.tenantId(), record.data(), newVersion);
         }
 
@@ -1340,7 +1386,7 @@ public final class JdbcBusinessConceptStore implements ConceptStore {
                     return Optional.empty();
                 }
                 long value = resultSet.getLong(1);
-                return resultSet.wasNull() ? Optional.empty() : Optional.of(value);
+                return Optional.of(value);
             }
         }
     }

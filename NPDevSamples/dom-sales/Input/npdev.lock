@@ -13,7 +13,7 @@
     },
     "sales" : {
       "resolvedVersion" : "4.0.0",
-      "digest" : "sha256:80a650494541581188e74d6925218b01f2243a90b2366268c690c5e35c5cd3f7",
+      "digest" : "sha256:9c3b38ec5743a4f72752c86d9b495b8cc8d9c6589fc4f30b02ad6101f2965a0f",
       "sourcePath" : "packs/sales/pack.json"
     }
   }

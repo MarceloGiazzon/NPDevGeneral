@@ -146,5 +146,27 @@ allowed("the manager approves a second order", "mgr", ORDERS, spare, {"status": 
 refused_delete("the buyer removing a line of an APPROVED order", "buyer", LINES, spare_line.get("id"))
 refused_delete("the buyer deleting an APPROVED order", "buyer", ORDERS, spare)
 
+# Every status change says who may make it. Each move below is tried by a role it must refuse, then made by a role it
+# allows, on a record of its own.
+def new_order(tag):
+    return make("buyer", ORDERS, {"orderNumber": tag + R, "supplierId": supplier.get("id")}).get("id")
+
+
+def new_bill(tag):
+    return make("pay", BILLS, {"billNumber": tag + R, "orderId": oid, "supplierId": supplier.get("id"),
+                               "amount": 10, "dueDate": "2027-12-31T00:00:00Z"}).get("id")
+
+
+target = new_order("TC")
+for who in ("pay", "plain"):
+    refused(f"{who} cancelling a DRAFT order", who, ORDERS, target, {"status": "CANCELLED"})
+allowed("the manager cancels a DRAFT order", "mgr", ORDERS, target, {"status": "CANCELLED"})
+for status in ("PAID", "VOID"):
+    target = new_bill("T" + status)
+    for who in ("buyer", "plain"):
+        refused(f"{who} moving an OPEN bill to {status}", who, BILLS, target, {"status": status})
+    allowed(f"the manager moves an OPEN bill to {status}", "mgr", BILLS, target, {"status": status})
+allowed("payables voids an OPEN bill", "pay", BILLS, new_bill("TA"), {"status": "VOID"})
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

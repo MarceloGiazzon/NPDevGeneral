@@ -939,6 +939,44 @@ jobs:
             ${{ runner.temp }}/bkp-drill/bkp-out/**
           if-no-files-found: warn
 
+      # Every behaviour probe of dsl-conformance-max against the live REST API, on the JDBC path an app uses
+      # in production. postgres leg only. A database of its own, empty: the script never empties one. A time
+      # zone behind UTC, as the sign-in journeys below.
+      - name: Behaviour probes on postgres
+        if: ${{ !cancelled() && matrix.engine == 'postgres' && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}
+        timeout-minutes: 15
+        env:
+          NPDEV_TEST_POSTGRES_URL: jdbc:postgresql://127.0.0.1:5432/npdev_probes_postgres
+          NPDEV_TEST_POSTGRES_USER: npdev
+          NPDEV_TEST_POSTGRES_PASSWORD: npdev
+          TZ: America/Sao_Paulo
+        run: |
+          set -euo pipefail
+          docker exec npdev-engine psql -U npdev -d postgres -c "CREATE DATABASE npdev_probes_postgres"
+          pwsh -NoProfile -File scripts/quality/run-behavior-probes.ps1 -StorageVariant postgres
+          # A run that stayed on another database is not a proof: the app must have made its tables in this one.
+          TABLES="$(docker exec npdev-engine psql -U npdev -d npdev_probes_postgres -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')")"
+          echo "tables in npdev_probes_postgres: $TABLES"
+          if [ "$TABLES" -eq 0 ]; then
+            echo "::error::the app made no table in npdev_probes_postgres: the probes did not run on PostgreSQL"
+            exit 1
+          fi
+
+      # An artifact of its own: a path outside Build/ would change the layout inside "Upload evidence".
+      - name: Upload behaviour probe evidence
+        if: ${{ always() && matrix.engine == 'postgres' && ((github.event.inputs.engine || 'all') == 'all' || github.event.inputs.engine == matrix.engine) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: behavior-probes-postgres
+          path: |
+            scripts/reports/out/behavior-probes-report.json
+            NPDevSamples/dsl-conformance-max/Output/RunOutput/behavior-probes/probe-report.json
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-build.stdout.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-build.stderr.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-boot.stdout.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-boot.stderr.log
+          if-no-files-found: warn
+
       # Runs on failure too, and that is the point: the FIRST conformance run's headline said "3 jobs
       # failed" while containing a 13/13 pass nobody could see without downloading an artifact.
       - name: Engine logs
@@ -972,7 +1010,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mysql, sqlserver]
+        engine: [mysql, sqlserver, postgres]
     defaults:
       run:
         shell: bash
@@ -1007,6 +1045,12 @@ jobs:
                 "$PINNED_MYSQL" \
                 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
               ;;
+            postgres)
+              echo "pinned image: $PINNED_POSTGRES"
+              docker run -d --name npdev-engine -p 5432:5432 \
+                -e POSTGRES_PASSWORD=npdev -e POSTGRES_USER=npdev \
+                -e POSTGRES_DB=npdev_journeys "$PINNED_POSTGRES"
+              ;;
             sqlserver)
               echo "pinned image: $PINNED_SQLSERVER"
               docker run -d --name npdev-engine -p 1433:1433 \
@@ -1029,6 +1073,11 @@ jobs:
               mysql)
                 docker exec npdev-engine mysql -h127.0.0.1 -unpdev -pnpdev -e "SELECT 1" npdev_journeys >/dev/null 2>&1 && exit 0
                 ;;
+              postgres)
+                # -h 127.0.0.1: the image's first-start server listens on its local socket only, so a login
+                # over TCP is answered by the real one.
+                docker exec -e PGPASSWORD=npdev npdev-engine psql -h 127.0.0.1 -U npdev -d npdev_journeys -c "SELECT 1" >/dev/null 2>&1 && exit 0
+                ;;
               sqlserver)
                 docker exec npdev-engine /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Npdev!Probe123' -C -b -Q "IF DB_ID('npdev_journeys') IS NULL CREATE DATABASE [npdev_journeys];" >/dev/null 2>&1 && exit 0
                 ;;
@@ -1049,7 +1098,8 @@ jobs:
           sys.path.insert(0, "NPDevCli")
           import npdev_engines
           engine = os.environ["ENGINE"]
-          user, password = {"mysql": ("npdev", "npdev"), "sqlserver": ("sa", "Npdev!Probe123")}[engine]
+          user, password = {"mysql": ("npdev", "npdev"), "postgres": ("npdev", "npdev"),
+                            "sqlserver": ("sa", "Npdev!Probe123")}[engine]
           definition = npdev_engines.db_definition_for(
               engine, database_name="npdev_journeys", host="127.0.0.1", username=user, password=password)
           with open(os.path.join(os.environ["RUNNER_TEMP"], "db.definition.json"), "w", encoding="utf-8") as out:
@@ -1084,6 +1134,55 @@ jobs:
             NPDevSamples/journeys/Output/App/journeys-build.stderr.log
             NPDevSamples/journeys/Output/App/journeys-boot.stdout.log
             NPDevSamples/journeys/Output/App/journeys-boot.stderr.log
+          if-no-files-found: warn
+
+  # -------------------------------------------------------------------------------------------
+  # The behaviour probes on h2local: the JDBC path with no database server. A job of its own, so it
+  # neither lengthens the postgres leg nor turns it red for an H2 failure.
+  # -------------------------------------------------------------------------------------------
+  probes-on-h2local:
+    name: h2local -- the behaviour probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: true
+      NPDEV_BUILD_ROOT: ${{ github.workspace }}/Build
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.workers.max=2 -Dorg.gradle.internal.repository.max.tentatives=7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Stage runtimehost jars
+        run: python NPDevCli/npdev_cli.py setup --build-local
+
+      - name: Behaviour probes on h2local
+        timeout-minutes: 15
+        env:
+          TZ: America/Sao_Paulo
+        run: pwsh -NoProfile -File scripts/quality/run-behavior-probes.ps1 -StorageVariant h2local
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: behavior-probes-h2local
+          path: |
+            scripts/reports/out/behavior-probes-report.json
+            NPDevSamples/dsl-conformance-max/Output/RunOutput/behavior-probes/probe-report.json
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-build.stdout.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-build.stderr.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-boot.stdout.log
+            NPDevSamples/dsl-conformance-max/Output/App/behavior-probes-boot.stderr.log
           if-no-files-found: warn
 
   # -------------------------------------------------------------------------------------------

@@ -268,7 +268,8 @@
             "from": "DRAFT",
             "to": "CANCELLED",
             "event": "SalesOrderCancelled",
-            "actionLabel": "Cancel"
+            "actionLabel": "Cancel",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('salesRep'))"
           },
           {
             "from": "CONFIRMED",
@@ -520,13 +521,15 @@
             "from": "ISSUED",
             "to": "PAID",
             "event": "InvoicePaid",
-            "actionLabel": "Record payment"
+            "actionLabel": "Record payment",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('accountant'))"
           },
           {
             "from": "ISSUED",
             "to": "VOID",
             "event": "InvoiceVoided",
-            "actionLabel": "Void"
+            "actionLabel": "Void",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('salesManager')) || $user.roles.contains(role('accountant'))"
           }
         ]
       },

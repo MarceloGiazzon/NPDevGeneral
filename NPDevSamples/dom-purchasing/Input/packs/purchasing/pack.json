@@ -275,7 +275,8 @@
             "from": "DRAFT",
             "to": "CANCELLED",
             "event": "PurchaseOrderCancelled",
-            "actionLabel": "Cancel"
+            "actionLabel": "Cancel",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('buyer'))"
           },
           {
             "from": "APPROVED",
@@ -527,13 +528,15 @@
             "from": "OPEN",
             "to": "PAID",
             "event": "SupplierBillPaid",
-            "actionLabel": "Record payment"
+            "actionLabel": "Record payment",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('payables'))"
           },
           {
             "from": "OPEN",
             "to": "VOID",
             "event": "SupplierBillVoided",
-            "actionLabel": "Void"
+            "actionLabel": "Void",
+            "guard": "$user.roles.contains('ADMIN') || $user.roles.contains(role('purchasingManager')) || $user.roles.contains(role('payables'))"
           }
         ]
       },

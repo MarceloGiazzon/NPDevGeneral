@@ -3,6 +3,8 @@ package com.finalexec.npdev.service;
 import com.npdev.kernel.CapabilityCall;
 import com.npdev.kernel.CapabilityResult;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +23,8 @@ public final class GenericMountedCapabilityHandler implements DynamicCapabilityH
         payload.put("operation", call.operation());
         payload.put("correlationId", call.correlationId());
         payload.put("input", call.input());
-        payload.put("args", List.copyOf(call.args()));
+        // An argument can be null; List.copyOf would refuse it.
+        payload.put("args", Collections.unmodifiableList(new ArrayList<>(call.args())));
         payload.put("mountedBy", HANDLER_ID);
         return CapabilityResult.success(payload);
     }

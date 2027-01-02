@@ -95,10 +95,10 @@ def move(body):
     return m.get("id")
 
 
-def set_status(mid, status, expect=200):
-    s, r = call("keeper", "PATCH", f"/api/inventory_stock_movements/{mid}", {"status": status})
+def set_status(mid, status, expect=200, who="keeper"):
+    s, r = call(who, "PATCH", f"/api/inventory_stock_movements/{mid}", {"status": status})
     if s not in (200, 201, 422):
-        s2, r2 = call("keeper", "PUT", f"/api/inventory_stock_movements/{mid}", {"status": status})
+        s2, r2 = call(who, "PUT", f"/api/inventory_stock_movements/{mid}", {"status": status})
         s, r = s2, r2
     # A transition the lifecycle does not allow is a 422; leaving a final state is refused earlier, as a closed record.
     closed = s == 403 and isinstance(r, dict) and r.get("code") == "RECORD_CLOSED"
@@ -113,7 +113,13 @@ m4 = move({"type": "RECEIPT", "productId": pid, "quantity": 999, "toLocationId":
 m5 = move({"type": "RECEIPT", "productId": pid, "quantity": 50, "toLocationId": lb})    # posted then reversed
 for mid in (m1, m2, m3, m5):
     set_status(mid, "POSTED")
-set_status(m5, "REVERSED")
+# Only the inventory manager reverses a posted movement.
+s, r = call("keeper", "PATCH", f"/api/inventory_stock_movements/{m5}", {"status": "REVERSED"})
+if s == 405:   # this runtime updates through PUT
+    s, r = call("keeper", "PUT", f"/api/inventory_stock_movements/{m5}", {"status": "REVERSED"})
+_, row = call("keeper", "GET", f"/api/inventory_stock_movements/{m5}")
+check("keeper cannot reverse a posted movement", s in (403, 422) and (row or {}).get("status") == "POSTED", (s, r, row))
+set_status(m5, "REVERSED", who="manager")
 set_status(m4, "REVERSED", expect=422)     # DRAFT -> REVERSED is not a transition
 set_status(m5, "POSTED", expect=422)       # REVERSED is terminal
 

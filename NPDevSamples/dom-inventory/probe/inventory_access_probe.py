@@ -120,8 +120,10 @@ known_gap("the keeper turning a POSTED receipt into an issue", "keeper", move,
 known_gap("the manager editing a POSTED movement", "manager", move, {"quantity": 1})
 # On the second movement: once accepted it leaves the row REVERSED, a closed record, and the control below would
 # find nothing left to reverse.
-known_gap("reversing and rewriting the quantity in one write", "keeper", second, {"status": "REVERSED", "quantity": 1})
-allowed("the keeper reverses it, with a reason", "keeper", move, {"status": "REVERSED", "reason": "counted twice"})
+known_gap("reversing and rewriting the quantity in one write", "manager", second, {"status": "REVERSED", "quantity": 1})
+refused("the keeper reversing a POSTED movement", "keeper", move, {"status": "REVERSED", "reason": "counted twice"})
+refused("a user with neither role reversing a POSTED movement", "plain", move, {"status": "REVERSED"})
+allowed("the manager reverses it, with a reason", "manager", move, {"status": "REVERSED", "reason": "counted twice"})
 known_gap("the keeper changing the quantity of a REVERSED movement", "keeper", move, {"quantity": 5})
 
 draft = receipt(7)
@@ -132,5 +134,11 @@ posted = receipt(7)
 allowed("the keeper posts another receipt", "keeper", posted, {"status": "POSTED"})
 status, body = call("manager", "DELETE", f"{MOVES}/{posted}")
 check("refused: the manager deleting a POSTED movement", 400 <= status < 500 and stored(posted), (status, body))
+# Posting and cancelling a draft: refused to a person with neither role, made by either of the two roles.
+for status in ("POSTED", "CANCELLED"):
+    for who in ("keeper", "manager"):
+        target = receipt(3)
+        refused(f"a user with neither role moving a DRAFT movement to {status}", "plain", target, {"status": status})
+        allowed(f"the {who} moves a DRAFT movement to {status}", who, target, {"status": status})
 print(f"\n{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

@@ -1112,6 +1112,40 @@ class KernelRunnerLifecycleTest {
         );
     }
 
+    /** One waiting flow whose events cannot be read backs off; the others in the same sweep still resume. */
+    @Test
+    void oneWaiterThatFailsBeforeItsResumeDoesNotStopTheSweep() {
+        RecordingEventInfrastructure eventInfrastructure = new RecordingEventInfrastructure() {
+            @Override
+            public List<EventEnvelope> readByCorrelation(String correlationId) {
+                if ("corr-broken".equals(correlationId)) {
+                    throw new IllegalStateException("unreadable event");
+                }
+                return super.readByCorrelation(correlationId);
+            }
+        };
+        FlowInstanceStoreStub flowInstanceStore = new FlowInstanceStoreStub();
+        KernelRunner runner = new KernelRunner(
+                eventInfrastructure,
+                (entityName, payload) -> List.of(),
+                flowProviderForAwaitFlow(),
+                (call, state) -> CapabilityResult.success(null),
+                eventInfrastructure,
+                flowInstanceStore
+        );
+        flowInstanceStore.save(waitingInstanceAtAttempt("exec-broken", "corr-broken", 0, null));
+        flowInstanceStore.save(waitingInstanceAtAttempt("exec-fine", "corr-fine", 0, null));
+        eventInfrastructure.append(awaitedApprovalEvent("evt-fine", "corr-fine"));
+
+        assertEquals(1, runner.resumeAllWaitingExecutions(100));
+
+        assertEquals(FlowInstanceStatus.COMPLETED,
+                flowInstanceStore.findByExecutionId("exec-fine").orElseThrow().status());
+        FlowInstance broken = flowInstanceStore.findByExecutionId("exec-broken").orElseThrow();
+        assertEquals(FlowInstanceStatus.WAITING_EVENT, broken.status());
+        assertEquals("exception:IllegalStateException", broken.lastResumeErrorCode());
+    }
+
     @Test
     void executeClaimsCorrelationOwnershipAndRejectsDifferentTenant() {
         RecordingEventInfrastructure eventInfrastructure = new RecordingEventInfrastructure();
@@ -1784,7 +1818,7 @@ class KernelRunnerLifecycleTest {
         }
     }
 
-    private static final class RecordingEventInfrastructure implements EventBus, EventStore {
+    private static class RecordingEventInfrastructure implements EventBus, EventStore {
         private final List<EventEnvelope> published = new CopyOnWriteArrayList<>();
         private final List<EventEnvelope> stored = new CopyOnWriteArrayList<>();
 

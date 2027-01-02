@@ -6,6 +6,9 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ### Fixed
 
+- Fixed: on Postgres, a flow step or a save that sends only some fields of an existing record was refused when it left out a required field. It now changes only what it sends. On every database, two such writes at the same moment each move the record's version, and a record deleted meanwhile is not created again by a flow's update.
+- Fixed: a flow step that reads, updates or deletes a record failed when its table or a field has a name the database reserves, such as `order`.
+- Fixed: a waiting flow whose saved data held an empty field could not be read back, and stopped every other waiting flow from resuming. One unreadable or failing flow no longer holds up the others.
 - Fixed: an AI assistant's token works only on the MCP endpoint and stops at once when the app is disconnected.
 - Fixed: a sign-in session that was ended is refused by every endpoint.
 - Fixed: the sign-in page no longer follows a return address that leaves the site.
@@ -29,7 +32,8 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 - Added: every query of a concept that needs no input appears as a ready list on that concept's screen, offered only to who may read the fields it filters or sorts on. An app built before this needs to be built again.
 - Fixed: a query over a concept with a row rule no longer loses rows when it is paged.
 - Fixed: a field with a write rule is locked on screen only for someone the rule refuses by role; before, it was locked for everyone, the create form included, so a required one could not be filled.
-- Fixed: the built-in packs approvals, helpdesk, purchasing, sales (4.0.0) and inventory (3.1.0) no longer let a person approve or confirm their own request or order, change it once decided, or delete a paid, invoiced or posted record.
+- Fixed: the built-in packs approvals, helpdesk, purchasing, sales and inventory (all 4.0.0) no longer let a person approve or confirm their own request or order, change it once decided, or delete a paid, invoiced or posted record.
+- Changed: every status change of the `sales`, `purchasing` and `inventory` packs now says who may make it. In `inventory`, only an inventory manager or an administrator reverses a posted stock movement; a stockkeeper no longer can. An app that imports `inventory@^3` moves to `^4`.
 - Fixed: a record in a final state is changed or deleted only by an administrator (the save or flow that puts it there still finishes its own work on it, such as recording who cancelled); an owned child with no access rule follows its parent's; a total, group, filter or sort cannot use a field the person is not shown; a flow cannot create a record in a state the caller chose; a file field takes only a file; persistence errors no longer show table names or SQL. An app built before this needs to be built again.
 - Fixed: a row write rule is asked about the row as it will be stored. A screen's save or a flow's update can no longer pass it with an old or a sent derived value, a sent rollup value (on an update), or a text a domain type then changes. A screen's save that sends only some fields computes derived values from the whole row (before, they were computed from what was sent). An app built before this needs to be built again.
 - Fixed: a long chain of derived values (one reads the next) is computed to the end before a create's write rule is asked, and again after a child record changes a rollup. Before, a rule could pass on a value that was still empty, and a value declared before the one it reads kept its old content. An app built before this needs to be built again.

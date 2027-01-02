@@ -6,6 +6,7 @@ import com.npdev.kernel.ports.CapabilityAdapter;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,8 +53,10 @@ public final class InProcNotificationCapabilityAdapter implements CapabilityAdap
         message.putIfAbsent("adapterId", adapterId());
         message.putIfAbsent("pluginProfile", "default");
         message.put("sentAt", Instant.EPOCH.toString());
-        deliveries.add(Map.copyOf(message));
-        return Map.copyOf(message);
+        // A field left empty stays in the message as null; Map.copyOf would refuse it.
+        Map<String, Object> kept = Collections.unmodifiableMap(new LinkedHashMap<>(message));
+        deliveries.add(kept);
+        return kept;
     }
 
     public List<Map<String, Object>> deliveries() {

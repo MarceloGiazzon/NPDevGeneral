@@ -108,6 +108,44 @@ class JdbcFlowInstanceStoreClaimTest {
         }
     }
 
+    private void execute(String sql) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    /** An optional field nobody filled in is a null in the saved state; the waiting flow must still be read and resumed. */
+    @Test
+    void aStateHoldingANullIsReadBackWithTheNull() {
+        java.util.Map<String, Object> state = new java.util.LinkedHashMap<>();
+        state.put("note", null);
+        state.put("total", 3);
+        store.save(FlowInstance.start("exec-null", "TestFlow", "corr", "tenant-a", "actor-a", state, 1_000L)
+                .markWaiting(0, "SomeEvent", state, 1_000L));
+
+        assertEquals(state, store.findByExecutionId("exec-null").orElseThrow().state());
+        assertEquals(state, store.findAllWaiting(10).get(0).state());
+        assertEquals(state, store.claimWaitingEligibleToResume("tenant-a", 2_000L, 30_000L, "me", 10).get(0).state());
+    }
+
+    /** One row that cannot be read must not stop every other waiting flow from resuming. */
+    @Test
+    void aRowThatCannotBeReadIsLeftOutAndTheOthersAreStillReturned() throws SQLException {
+        seedWaiting("tenant-a", 3);
+        execute("UPDATE npdev_flow_instance SET state_json = '{broken' WHERE execution_id = 'exec-1'");
+
+        Set<String> others = Set.of("exec-0", "exec-2");
+        assertEquals(others, ids(store.findAllWaiting(10)));
+        assertEquals(others, ids(store.findWaitingEligibleToResume("tenant-a", 2_000L, 10)));
+        assertEquals(others, ids(store.claimWaitingEligibleToResume("tenant-a", 2_000L, 30_000L, "me", 10)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> store.findByExecutionId("exec-1"), "asked for by name, it is reported");
+    }
+
+    private static Set<String> ids(List<FlowInstance> instances) {
+        return instances.stream().map(FlowInstance::executionId).collect(Collectors.toSet());
+    }
+
     /**
      * The RED case RUN-2 describes, reproduced against CURRENT production code rather than assumed:
      * {@link JdbcFlowInstanceStore#findWaitingEligibleToResume} -- what {@code ResumeCoordinator}
