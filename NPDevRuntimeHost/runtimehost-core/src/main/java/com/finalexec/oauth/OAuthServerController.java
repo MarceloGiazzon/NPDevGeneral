@@ -75,11 +75,14 @@ public class OAuthServerController {
 
         /**
          * @param grantVersion the {@code token_version} the person had when they gave the grant
+         * @param clientId     the connected app the token is for
+         * @param grantId      the connection (token family) it belongs to; the token dies when that is revoked
          * @return the token, or empty when the user is gone or disabled, or has ended their sessions since
          * @throws RuntimeException when the answer is unknown (signing key missing, database fault): the
          *                          caller answers 503 and revokes nothing
          */
-        Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime);
+        Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime, String clientId,
+                              String grantId);
     }
 
     /** Audit trail. Details must never carry a token, a code or a verifier. */
@@ -301,14 +304,15 @@ public class OAuthServerController {
             }
         }
         Instant now = ephemeral.now();
+        String familyId = OAuthStore.newFamilyId(code.tokenVersion());
         Optional<String> access = minter.mint(code.tenantId(), code.username(), code.tokenVersion(),
-                Duration.ofMinutes(settings.accessTokenMinutes()));
+                Duration.ofMinutes(settings.accessTokenMinutes()), code.clientId(), familyId);
         if (access.isEmpty()) {
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_grant", "user unavailable");
         }
         String refresh = Pkce.randomToken();
         store.insertRefresh(new OAuthStore.RefreshRow(Pkce.sha256Hex(refresh),
-                OAuthStore.newFamilyId(code.tokenVersion()),
+                familyId,
                 code.clientId(), code.tenantId(), code.username(), code.scope(), now,
                 now.plus(Duration.ofDays(settings.refreshTokenDays())), now, null, null));
         store.touchClient(code.clientId(), now);
@@ -340,7 +344,7 @@ public class OAuthServerController {
         }
         // Empty also when the person ended their sessions after granting this: the family dies with them.
         Optional<String> access = minter.mint(row.tenantId(), row.username(), row.tokenVersion(),
-                Duration.ofMinutes(settings.accessTokenMinutes()));
+                Duration.ofMinutes(settings.accessTokenMinutes()), row.clientId(), row.familyId());
         if (access.isEmpty()) {
             store.revokeFamily(row.familyId(), now);
             return oauthError(HttpStatus.BAD_REQUEST, "invalid_grant", "user unavailable");
@@ -358,6 +362,12 @@ public class OAuthServerController {
         store.insertRefresh(new OAuthStore.RefreshRow(nextHash, row.familyId(), row.clientId(), row.tenantId(),
                 row.username(), row.scope(), row.createdAt(), now.plus(Duration.ofDays(settings.refreshTokenDays())),
                 now, null, null));
+        // "Disconnect" (or a reuse detection) may have arrived between the rotation above and this insert, which
+        // would then have re-opened the family just closed. Close the new row too: the tokens answered below are
+        // dead, as if the revocation had arrived a moment later.
+        if (store.findRefresh(row.tokenHash()).map(old -> old.revokedAt() != null).orElse(true)) {
+            store.revokeFamily(row.familyId(), now);
+        }
         store.touchClient(row.clientId(), now);
         audit.record("oauth.token.issued", row.tenantId(), row.username(),
                 Map.of("clientId", row.clientId(), "grant", "refresh_token"));

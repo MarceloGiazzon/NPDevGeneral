@@ -2487,6 +2487,12 @@ def _write_editor_settings(target: Path, root: Path) -> None:
     (target / ".vscode" / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
 
+def _db_password_arg(args: argparse.Namespace) -> str | None:
+    """--db-password, else NPDEV_DB_PASSWORD: a program that starts the CLI (the Manager) keeps the password off the
+    command line, which every program of the same user can read."""
+    return getattr(args, "db_password", None) or os.environ.get("NPDEV_DB_PASSWORD") or None
+
+
 def run_init(args: argparse.Namespace) -> int:
     """I3: scaffold a new app directory from a small, corpus-registered seed (NPDevSamples/
     npdev-init-seed -- 2 concepts + 1 bond, structurally derived from canonical-demo's own
@@ -2615,7 +2621,7 @@ def run_init(args: argparse.Namespace) -> int:
                 host=getattr(args, "db_host", None),
                 port=getattr(args, "db_port", None),
                 username=getattr(args, "db_user", None),
-                password=getattr(args, "db_password", None),
+                password=_db_password_arg(args),
                 externally_provisioned=bool(getattr(args, "externally_provisioned", False)),
             )
         except ValueError as exc:
@@ -2654,7 +2660,7 @@ def run_init(args: argparse.Namespace) -> int:
                            host=getattr(args, "db_host", None),
                            port=getattr(args, "db_port", None),
                            username=getattr(args, "db_user", None),
-                           password=getattr(args, "db_password", None))
+                           password=_db_password_arg(args))
     _align_config_scaffold(target / "config.json")
 
     # A starter says what to try first; the newcomer gets that guide beside their app. Copied, never parsed.
@@ -5452,7 +5458,7 @@ def run_db_test_connection(args: argparse.Namespace) -> int:
         host=args.db_host,
         port=args.db_port,
         username=args.db_user,
-        password=args.db_password,
+        password=_db_password_arg(args),
     )["database"]
 
     checks = _database_checks_for(
@@ -16913,15 +16919,38 @@ def _hash_tree(root: Path) -> dict:
     return out
 
 
+def _other_app_refusal(manifest: dict, target: Path, ops_dir: Path) -> str | None:
+    """REG-411: why this package is not for the app installed at `target`, or None. An app is who its
+    resolved-db-plan.json says it is (`appId`, which the app declares itself); an install or a package that does not
+    say cannot be compared."""
+    installed = npdev_monitor._read_json(ops_dir / "resolved-db-plan.json")
+    installed_id = str(installed.get("appId") or "").strip() if isinstance(installed, dict) else ""
+    package_id = str(manifest.get("appId") or "").strip()
+    if not installed_id or not package_id or installed_id.casefold() == package_id.casefold():
+        return None
+    return (f"this package is of the app '{package_id}', and {target} holds the app '{installed_id}', so nothing was "
+            f"changed. Use a package of '{installed_id}', or install this one into a new folder.")
+
+
+def _upgrade_start_report(ops_dir: Path) -> dict:
+    """REG-411: `upgrade --package` copies files. Its result says so, so that `ok` is never read as "it runs"."""
+    script = ops_dir / Path(npdev_monitor.ops_script_hint("Start-App.ps1")).name
+    return {
+        "appStarted": False,
+        "startChecked": False,
+        "note": ("This upgrade did not start the app and did not check that it starts. Start it with "
+                 f"{script} and see that it comes up."),
+    }
+
+
 def _print_upgrade_check(target_input: Path, target_record: dict, package_app_dir: Path, new_jar: Path,
-                         running: str | None) -> int:
+                         diagnostics: list[dict]) -> int:
     """`npdev upgrade --package --target --check`: the same keys as a real upgrade's result, from reads only."""
     fresh_install = not target_record.get("isAppRoot")
     target = target_input if fresh_install else Path(target_record["finalAppRoot"])
     ops_dir = (Path(target_record["opsDir"]) if not fresh_install and target_record.get("opsDir")
                else target / "_ops")
     package_ops_dir = package_app_dir / "_ops"
-    diagnostics = [_diag("PREFLIGHT", "APP_RUNNING", running)] if running else []
     print(json.dumps({
         "check": True,
         "ok": not diagnostics,
@@ -16936,6 +16965,7 @@ def _print_upgrade_check(target_input: Path, target_record: dict, package_app_di
         "wroteFreshDbPlan": ((fresh_install or not (ops_dir / "resolved-db-plan.json").is_file())
                              and (package_ops_dir / "resolved-db-plan.json").is_file()),
         "sparedDirectories": sorted(PACKAGE_SPARED_DIR_NAMES),
+        **_upgrade_start_report(ops_dir),
     }, indent=2))
     return 2 if diagnostics else 0
 
@@ -16963,19 +16993,26 @@ def run_upgrade(args: argparse.Namespace) -> int:
     if new_jar is None:
         raise CliError(f"{package_app_dir} has no build/libs/FinalExec-*.jar -- not a usable package")
 
-    running = None
+    refusals = []
+    if not fresh_install:
+        installed_root = Path(target_record["finalAppRoot"])
+        installed_ops = (Path(target_record["opsDir"]) if target_record.get("opsDir")
+                         else installed_root / "_ops")
+        other_app = _other_app_refusal(manifest, installed_root, installed_ops)
+        if other_app:
+            refusals.append(_diag("PREFLIGHT", "PACKAGE_OF_ANOTHER_APP", other_app))
     if not fresh_install and target_record.get("listening") and not getattr(args, "force", False):
-        running = (
+        refusals.append(_diag("PREFLIGHT", "APP_RUNNING", (
             f"{target_record['finalAppRoot']} looks like it is still running (pid "
             f"{target_record.get('pid')} listening on port {target_record.get('port')}) -- "
             f"stop it first ({npdev_monitor.ops_script_hint('Stop-App.ps1')}) or pass --force to upgrade anyway (NOT "
             f"recommended: files on disk would be swapped underneath the running JVM)."
-        )
+        )))
 
     if getattr(args, "check", False):
-        return _print_upgrade_check(target_input, target_record, package_app_dir, new_jar, running)
-    if running:
-        raise CliError(running)
+        return _print_upgrade_check(target_input, target_record, package_app_dir, new_jar, refusals)
+    if refusals:
+        raise CliError(refusals[0]["message"])
 
     if fresh_install:
         target_final_app_root = target_input
@@ -17082,8 +17119,10 @@ def run_upgrade(args: argparse.Namespace) -> int:
         "dataPreserved": data_preserved,
         "sparedDirectories": sorted(PACKAGE_SPARED_DIR_NAMES),
         **backup_report,
+        **_upgrade_start_report(target_ops_dir),
     }
     print(json.dumps(result, indent=2))
+    print(result["note"], file=sys.stderr)  # stdout is the JSON result alone
     return 0
 
 
@@ -17672,7 +17711,8 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--db-user", default=None,
                              help="Database user for a server engine.")
     init_parser.add_argument("--db-password", default=None,
-                             help="Database password for a server engine.")
+                             help="Database password for a server engine. NPDEV_DB_PASSWORD does the same and "
+                                  "stays off the command line.")
     init_parser.add_argument("--externally-provisioned", action="store_true",
                              help="This database server is YOURS, not NPDev's -- NPDev did not start "
                                   "it and must never start, stop or reset it. Use it when pointing "

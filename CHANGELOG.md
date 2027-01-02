@@ -6,6 +6,15 @@ Format: see `docs/RELEASE_PROCESS.md`. Dates are release-tag dates, not commit d
 
 ### Fixed
 
+- Fixed: an AI assistant's token works only on the MCP endpoint and stops at once when the app is disconnected.
+- Fixed: a sign-in session that was ended is refused by every endpoint.
+- Fixed: the sign-in page no longer follows a return address that leaves the site.
+- Fixed: changing the password is limited like signing in, and a made-up `X-Forwarded-For` no longer gets around the limit per address.
+- Fixed: signing in with Google or GitHub no longer creates an account for anyone, unless you turn it on.
+- Fixed: the Manager now checks what its window asks for. Open folder opens only folders on this computer, links only web pages, download and remove take only listed or installed versions, scripts run only from a folder of this computer, the local NPDev folder is picked only in the system dialog, and an app's key goes only to an address of this computer. A database password is no longer on the command line, in the error report or in a job record (Manager 0.13.74; `npdev init` and `npdev db test-connection` also read `NPDEV_DB_PASSWORD`).
+- Fixed: a pack fetched from an `oci://` registry is asked over HTTPS (plain HTTP only from this machine) and used only when it matches its sha256 digest.
+- Fixed: a signature a pack carries for itself is reported as self-signed, which proves no trust, no longer as verified.
+- Fixed: `npdev upgrade --package` refuses the package of another app, and says it did not start the app or check that it starts.
 - Fixed: a flow started by an event ran with the system's rights, so anyone who could make that event happen got them. It now runs as the person whose action published the event, with the basic role, unless the flow declares `runAs: "system"`. No flow or procedure step reads or writes passwords, reset tokens, two-step secrets or sessions any more. An app built before this needs to be built again.
 - Fixed: rich text saved through the API can no longer run a script in another person's browser: screens rebuild it from a short list of tags (bold, italic, paragraphs, line breaks, lists) and keep nothing else but its text. An app built before this needs to be built again.
 - Fixed: text from the public pack catalog, an AI server's model list or an app folder could run as code inside the Manager window. It is now shown as text, and the window refuses inline script (Manager 0.13.73).

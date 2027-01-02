@@ -174,7 +174,8 @@ public class AgentLinkController {
      * (re-resolved from the identity pack, not copied from the inbound token's own claims -- "current"
      * is the point: a role granted after the caller's own session JWT was minted is reflected here).
      * Changing the user's password bumps {@code token_version}, which revokes every MCP token the same
-     * way it revokes every session (existing behavior, reused -- not new).
+     * way it revokes every session (existing behavior, reused -- not new). The token is an AI assistant's
+     * ({@link JwtSigner#signMcp}): it opens the MCP endpoint and nothing else.
      */
     @PostMapping("/api/agent/mcp-token")
     public ResponseEntity<Map<String, Object>> mintMcpToken(HttpServletRequest request) {
@@ -191,7 +192,7 @@ public class AgentLinkController {
                 .map(tables -> IdentityRoleLookup.tokenVersion(dataSource, tables, context.tenantId(), context.actorId()))
                 .orElse(0);
 
-        String token = mcpTokenSigner.sign(context.tenantId(), context.actorId(), roles, tokenVersion);
+        String token = mcpTokenSigner.signMcp(context.tenantId(), context.actorId(), roles, tokenVersion, null, null);
         String base = publicBaseUrl.of(request);
         String mcpUrl = (base == null ? ADDRESS_PLACEHOLDER : base) + "/api/mcp";
 

@@ -76,8 +76,10 @@ async function initFakeBanner() {
   const banner = document.getElementById("fake-banner");
   banner.hidden = false;
   const picker = document.getElementById("fake-scenario-picker");
-  const scenarios = await invoke("fake_doctor_scenarios");
-  picker.innerHTML = scenarios.map((s) => `<option value="${s}">${s}</option>`).join("");
+  // A release build has no scenario commands: the fixtures still answer, there is just nothing to pick.
+  const scenarios = await invoke("fake_doctor_scenarios").catch(() => []);
+  picker.parentElement.hidden = !scenarios.length;
+  picker.innerHTML = scenarios.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
   picker.addEventListener("change", async () => {
     await invoke("set_fake_doctor_scenario", { name: picker.value });
     await loadDoctor();
@@ -575,21 +577,18 @@ async function refreshLocalRepoConfig() {
 }
 
 document.getElementById("local-repo-pick-btn").addEventListener("click", async () => {
-  const path = await invoke("pick_local_repo_folder");
-  if (!path) {
-    // Cancelled the dialog -- re-sync the toggle to whatever is actually persisted, in case it was
-    // just flipped on by the checkbox handler below with no folder on record yet.
-    await refreshLocalRepoConfig();
-    return;
-  }
+  // The dialog is native and the folder it returns is recorded by the same command: the page never names one.
+  let path;
   try {
-    await invoke("set_local_repo_path", { path });
+    path = await invoke("pick_local_repo_folder");
   } catch (err) {
-    alert(NPDevI18n.tr("could not use {path}: {err}", { path, err }));
+    alert(String(err));
     return;
   } finally {
+    // Also after Cancel: the toggle may have just been flipped on with no folder on record yet.
     await refreshLocalRepoConfig();
   }
+  if (!path) return;
   await refreshSetupStatus();
   await refreshEngineMatrix();
 });
@@ -604,7 +603,7 @@ document.getElementById("local-repo-toggle").addEventListener("change", async (e
       // A path is already on record -- re-activating the toggle alone is enough, no need to make
       // the user re-pick the same folder every time they flip it back on.
       try {
-        await invoke("set_local_repo_path", { path: cfg.path });
+        await invoke("use_local_npdev_repo");
       } catch (err) {
         alert(NPDevI18n.tr("could not use {path}: {err}", { path: cfg.path, err }));
       }
@@ -1512,7 +1511,7 @@ async function showFirstAdmin(running) {
 }
 
 document.getElementById("run-first-admin-btn").addEventListener("click", () => {
-  if (firstAdminFile) invoke("open_folder", { path: firstAdminFile }).catch((err) => alert(String(err)));
+  if (firstAdminFile) invoke("open_file", { path: firstAdminFile }).catch((err) => alert(String(err)));
 });
 
 document.getElementById("run-open-btn").addEventListener("click", () => {

@@ -89,6 +89,8 @@ class AgentLinkControllerMcpTokenTest {
         Map<String, Object> body = response.getBody();
         String token = (String) body.get("token");
         assertEquals(3, token.split("\\.").length, "a compact JWT");
+        assertEquals("mcp", mapper.readTree(java.util.Base64.getUrlDecoder().decode(token.split("\\.")[1]))
+                .path("npdev_use").asText(), "marked as an assistant's: it opens the MCP endpoint only");
         assertEquals("http://localhost:8080/api/mcp", body.get("mcpUrl"));
         assertTrue(body.get("expiresAt").toString().endsWith("Z"));
         assertEquals("claude mcp add --transport http pigment-shop http://localhost:8080/api/mcp"

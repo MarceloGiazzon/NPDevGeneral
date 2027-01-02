@@ -4,6 +4,8 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletRequestWrapper;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -17,13 +19,16 @@ import java.util.List;
  * written by the caller and can say anything. Reading the first entry (what every throttle did until 2026-12-22) lets a
  * client pick a fresh per-IP bucket on each attempt just by sending {@code X-Forwarded-For: <anything>}. The right-most
  * non-blank entry is the one the nearest proxy vouches for. With no proxy in front the header is entirely the caller's
- * own and the per-IP arm is only as good as the socket peer it falls back to when the header is absent; the per-user
- * arm of the login throttle does not depend on this at all.
+ * own, so it is not read at all and the socket peer is the client.
  *
- * <p><b>More than one proxy.</b> When two or more proxies each append an entry, the right-most one is a proxy's own
- * address and every client would share it. {@code NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS} (or the system property
- * {@code npdev.client-address.trusted-hops}) says how many proxies stand in front: the default {@code 1} reads the
- * right-most entry, {@code 2} the one before it, and {@code 0} ignores the header (an app exposed with no proxy).
+ * <p><b>How many proxies.</b> {@code NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS} (or the system property
+ * {@code npdev.client-address.trusted-hops}) says how many proxies stand in front: {@code 1} reads the right-most
+ * entry, {@code 2} the one before it (with two appending proxies the right-most one is a proxy's own address, which
+ * every client would share), and {@code 0} ignores the header. Unset, the answer is {@code 0} -- the header is the
+ * caller's own text until somebody says a proxy writes it; the deployment files that put a proxy in front say so.
+ * One case needs no setting: a connection from this same machine (loopback) is a proxy or a tunnel running beside
+ * the app ({@code npdev host share}), which attaches to an app that is already running and cannot set its
+ * environment, so unset means {@code 1} there.
  *
  * <p><b>Why the container request.</b> With {@code server.forward-headers-strategy=framework} (the {@code prod} profile)
  * Spring's {@code ForwardedHeaderFilter} wraps the request, hides {@code X-Forwarded-For}/{@code Forwarded} from
@@ -44,7 +49,8 @@ public final class ClientAddress {
     /** How many reverse proxies stand in front of the app, each appending one entry. */
     public static final String TRUSTED_HOPS_ENV = "NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS";
 
-    private static final int TRUSTED_HOPS = trustedHops(
+    /** The configured number, or null when nobody configured one. */
+    private static final Integer CONFIGURED_HOPS = configuredHops(
             System.getProperty("npdev.client-address.trusted-hops", System.getenv(TRUSTED_HOPS_ENV)));
 
     private ClientAddress() {
@@ -55,7 +61,10 @@ public final class ClientAddress {
      * proxy (with one proxy, the right-most non-blank entry), else the socket peer.
      */
     public static String of(HttpServletRequest request) {
-        return of(request, TRUSTED_HOPS);
+        if (request == null) {
+            return null;
+        }
+        return of(request, trustedHops(CONFIGURED_HOPS, containerRequest(request).getRemoteAddr()));
     }
 
     static String of(HttpServletRequest request, int trustedHops) {
@@ -67,15 +76,35 @@ public final class ClientAddress {
         return proxied != null ? proxied : container.getRemoteAddr();
     }
 
-    /** A missing, blank or unreadable setting is one proxy; a negative one is none. */
-    static int trustedHops(String configured) {
+    /** A missing, blank or unreadable setting is no setting (null); a negative one is none. */
+    static Integer configuredHops(String configured) {
         if (configured == null || configured.isBlank()) {
-            return 1;
+            return null;
         }
         try {
             return Math.max(0, Integer.parseInt(configured.trim()));
         } catch (NumberFormatException unreadable) {
-            return 1;
+            return null;
+        }
+    }
+
+    /** The setting when there is one; else one proxy for a peer on this machine and none for any other. */
+    static int trustedHops(Integer configured, String peer) {
+        if (configured != null) {
+            return configured;
+        }
+        return isLoopback(peer) ? 1 : 0;
+    }
+
+    /** {@code peer} is the socket peer as the container writes it (digits): nothing is looked up. */
+    private static boolean isLoopback(String peer) {
+        if (peer == null || peer.isBlank()) {
+            return false;
+        }
+        try {
+            return InetAddress.getByName(peer).isLoopbackAddress();
+        } catch (UnknownHostException unreadable) {
+            return false;
         }
     }
 

@@ -69,6 +69,9 @@ public interface OAuthStore {
      */
     boolean markRotated(String oldHash, String newHash, Instant at);
 
+    /** Whether a token family still stands: some row of it is neither revoked nor expired. */
+    boolean isFamilyActive(String familyId, Instant now);
+
     /** Revokes every still-unrevoked row of a token family; returns the number of rows revoked. */
     int revokeFamily(String familyId, Instant at);
 

@@ -76,6 +76,8 @@ public class ChangePasswordController {
     private final String issuer;
     private final String audience;
     private final long expirySeconds;
+    /** SEC-APPS-7: a signed-in browser left open must not be a place to try current passwords without end. */
+    private final LoginThrottle throttle = new LoginThrottle();
 
     @Autowired
     public ChangePasswordController(
@@ -119,6 +121,13 @@ public class ChangePasswordController {
 
         if (username == null || username.isBlank()) {
             return ResponseEntity.status(401).body(Map.of("error", "unauthenticated"));
+        }
+        // Before the comparison, so a locked window answers the same whether or not the password is right.
+        if (throttle.isLocked(tenantId, username)) {
+            long retryAfter = throttle.retryAfterSeconds(tenantId, username);
+            return ResponseEntity.status(429)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                    .body(Map.of("error", "too_many_attempts", "retryAfterSeconds", retryAfter));
         }
 
         String oldPassword = request == null ? null : request.oldPassword();
@@ -182,6 +191,7 @@ public class ChangePasswordController {
             }
 
             if (!PasswordHasher.verify(oldPassword, storedHash)) {
+                throttle.recordFailure(tenantId, username);
                 return ResponseEntity.status(400).body(Map.of("error", "invalid_old_password"));
             }
 
@@ -209,6 +219,7 @@ public class ChangePasswordController {
             UserSessionStore.revokeAllExcept(dataSource, identityTables, tenantId, username, sessionId);
             String token = signer.sign(tenantId, username, roles, newTokenVersion, sessionId);
 
+            throttle.recordSuccess(tenantId, username);
             return freshSession(token, roles, httpRequest);
         } catch (IdentityPackSchemaException schemaException) {
             // REG-39 shape (same as PasswordResetController.confirmReset): the credential update

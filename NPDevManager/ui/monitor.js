@@ -289,8 +289,10 @@ function truthRow(app) {
   const rollupTip = t.rollupPath
     ? "open the truth rollup file (npdev-truth-rollup.v1) this badge was joined from"
     : "no rollup file yet: run `npdev truth --app <dir> --write`; opens the _ops folder";
+  // The rollup is a file, its stand-in (the _ops folder) is not: each has its own command.
+  const rollupKind = t.rollupPath ? "data-truth-file" : "data-truth-folder";
   const rollupLink = rollupTarget
-    ? ` <a href="#" class="truthlink" data-truth-folder="${esc(rollupTarget)}" title="${esc(rollupTip)}">rollup</a>`
+    ? ` <a href="#" class="truthlink" ${rollupKind}="${esc(rollupTarget)}" title="${esc(rollupTip)}">rollup</a>`
     : "";
   const boxLink = app.baseUrl && statusOf(app) === "running"
     ? ` <a href="#" class="truthlink" data-truth-url="${esc(app.baseUrl)}/npdev-business-ui/#concept-__boxview__" title="open this app's Box Inspector (super-user sign-in required)">box view</a>`
@@ -403,11 +405,12 @@ function wireCards() {
     btn.addEventListener("click", () => mInvoke("open_folder", { path: btn.dataset.folder }))
   );
   // TRUTH-1 links live inside the card's screen, which opens the Inspector on click -- so they stop it.
-  grid.querySelectorAll("[data-truth-folder]").forEach((el) =>
+  grid.querySelectorAll("[data-truth-folder], [data-truth-file]").forEach((el) =>
     el.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      mInvoke("open_folder", { path: el.dataset.truthFolder });
+      const file = el.dataset.truthFile;
+      mInvoke(file ? "open_file" : "open_folder", { path: file || el.dataset.truthFolder });
     })
   );
   grid.querySelectorAll("[data-truth-url]").forEach((el) =>

@@ -96,7 +96,7 @@
       buttons.append(el("button", { type: "button", text: t(TEXT.restart), onclick: () => act("restart", job, note) }), " ");
     }
     if (job.logPath) {
-      buttons.append(el("button", { type: "button", text: t(TEXT.log), onclick: () => invoke("open_folder", { path: job.logPath }).catch((e) => (note.textContent = String(e))) }));
+      buttons.append(el("button", { type: "button", text: t(TEXT.log), onclick: () => invoke("open_file", { path: job.logPath }).catch((e) => (note.textContent = String(e))) }));
     }
     const statusCell = el("td", { class: `jobs-status ${status}` },
       el("span", { "aria-hidden": "true", text: GLYPH[status] || "" }), " ", word,

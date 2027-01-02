@@ -1,6 +1,7 @@
 package com.finalexec.controlpanel;
 
 import com.finalexec.auth.SessionCookies;
+import com.finalexec.auth.TokenRevocation;
 import com.finalexec.config.ModelHolder;
 import com.npdev.dsl.v1.compiled.IdentityPackTableNames;
 import com.npdev.generated.runtime.config.RuntimeApiKeyAuthFilter;
@@ -43,6 +44,11 @@ import java.util.logging.Logger;
  *
  * <p>A page opened by a browser that still holds such a session is served as to a stranger, and the cookie is
  * cleared: refusing it would keep the next person of a shared computer from reaching the sign-in page.</p>
+ *
+ * <p>The same gate refuses a signed token that was ended after it was issued (password change or reset, "sign out
+ * everywhere", one device signed out): 401 {@code token_revoked} or {@code session_revoked}. Handlers that read the
+ * claims themselves would otherwise keep serving it until it expires. A page request is served as to a stranger;
+ * the cookie is left alone, because a request still carrying the old token may answer after the new one was set.</p>
  */
 public final class DeactivatedUserAccessFilter extends OncePerRequestFilter {
 
@@ -100,6 +106,22 @@ public final class DeactivatedUserAccessFilter extends OncePerRequestFilter {
             } else if (deactivated) {
                 refuse(response, HttpServletResponse.SC_UNAUTHORIZED, "account_disabled");
                 return;
+            } else {
+                String ended;
+                try {
+                    ended = TokenRevocation.refusal(claims, dataSourceProvider.getIfAvailable(),
+                            IdentityPackTableNames.tryResolve(modelHolder.get()).orElse(null));
+                } catch (RuntimeException unknown) {
+                    LOG.log(Level.WARNING, "Could not check whether the session was ended: " + unknown.getMessage());
+                    refuse(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "account_check_unavailable");
+                    return;
+                }
+                if (ended != null && (isBrowserPage(request) || isProviderRedirect(request))) {
+                    request.removeAttribute(RuntimeApiKeyAuthFilter.CLAIMS_ATTRIBUTE);
+                } else if (ended != null) {
+                    refuse(response, HttpServletResponse.SC_UNAUTHORIZED, ended);
+                    return;
+                }
             }
         }
         chain.doFilter(request, response);
@@ -111,6 +133,16 @@ public final class DeactivatedUserAccessFilter extends OncePerRequestFilter {
                 && !RequestPaths.routed(request.getRequestURI(), request.getContextPath()).startsWith("/api/")
                 && request.getHeader(HttpHeaders.AUTHORIZATION) == null
                 && request.getCookies() != null;
+    }
+
+    /** The browser's round trip to a sign-in provider: someone with a dead cookie must be able to sign in again. */
+    private static boolean isProviderRedirect(HttpServletRequest request) {
+        String path = RequestPaths.routed(request.getRequestURI(), request.getContextPath())
+                .replaceFirst("^/api/v1/", "/api/");
+        return "GET".equals(request.getMethod())
+                && path.startsWith("/api/auth/oauth/")
+                && (path.endsWith("/authorize") || path.endsWith("/callback"))
+                && request.getHeader(HttpHeaders.AUTHORIZATION) == null;
     }
 
     private static void refuse(HttpServletResponse response, int status, String code) throws IOException {

@@ -123,9 +123,11 @@ public class UserSessionsController {
     private record Caller(String tenantId, String username) {
     }
 
-    private static Caller caller(HttpServletRequest request) {
+    /** The signed-in person behind the request, or null -- also for a token that was ended after it was issued. */
+    private Caller caller(HttpServletRequest request) {
         Object raw = request.getAttribute(UserSessionStore.CLAIMS_ATTRIBUTE);
-        if (!(raw instanceof Map<?, ?> claims)) {
+        if (!(raw instanceof Map<?, ?> claims)
+                || TokenRevocation.refusal(claims, dataSource, tables().orElse(null)) != null) {
             return null;
         }
         Object subject = claims.get("sub");

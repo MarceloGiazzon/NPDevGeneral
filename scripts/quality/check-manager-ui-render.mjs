@@ -78,7 +78,13 @@ window.__TAURI__ = {
       const F = window.__FIXTURES__;
       switch (name) {
         case "is_fake_mode": return true;
-        case "fake_doctor_scenarios": return Object.keys(F.doctors);
+        case "fake_doctor_scenarios":
+          if (window.__releaseBuild) throw "command fake_doctor_scenarios not found";
+          return Object.keys(F.doctors);
+        case "open_file": case "open_folder":
+          (window.__openedPaths = window.__openedPaths || []).push([name, args.path]); return null;
+        case "pick_local_repo_folder": if (window.__pickRefused) throw window.__pickRefused; return null;
+        case "use_local_npdev_repo": window.__reactivated = (window.__reactivated || 0) + 1; return null;
         case "set_fake_doctor_scenario": window.__scenario = args.name; return null;
         case "check_doctor":
           if (window.__doctorBroken) throw "python was not found";
@@ -3733,6 +3739,53 @@ if (process.env.NPDEV_A11Y_WRITE === "1") {
   check("publish (pt): the instruction is in Portuguese and the CLI is asked for Portuguese",
     /Para publicar, digite este nome exatamente:/.test(pt.text) && pt.asked.language === "pt", JSON.stringify({ text: pt.text.slice(0, 160), asked: pt.asked }));
   await page.evaluate(() => { NPDevI18n.setLang("en"); window.__myParts = null; window.__packPushAnswer = null; });
+}
+
+// ---- The window asks for what each command accepts (the commands check their own arguments) ---------------------
+{
+  await page.evaluate(() => { window.__openedPaths = []; NPDevI18n.setLang("en"); });
+  await page.click('.tabs .place[data-place="activity"]');
+  await page.click('.place-strip:not([hidden]) .tab[data-screen="jobs"]');
+  await page.waitForSelector('tr[data-job$="gates"] button', { timeout: 3000 });
+  await page.evaluate(() => [...document.querySelectorAll('tr[data-job$="gates"] button')].find((b) => b.textContent === "Open log").click());
+  const log = await page.evaluate(() => window.__openedPaths.at(-1));
+  check("opening a task's log asks for a file, not a folder", !!log && log[0] === "open_file" && /\.log$/.test(log[1]), JSON.stringify(log));
+  const rollup = await page.evaluate(() => ({
+    file: truthRow({ truth: { lowestSupported: "T3", rollupPath: "C:/a/_ops/truth-rollup.json" }, opsDir: "C:/a/_ops" }),
+    folder: truthRow({ truth: { lowestSupported: "T3", rollupPath: null }, opsDir: "C:/a/_ops" }),
+  }));
+  check("the rollup link names a file when there is one, else the _ops folder",
+    /data-truth-file="C:\/a\/_ops\/truth-rollup\.json"/.test(rollup.file) && /data-truth-folder="C:\/a\/_ops"/.test(rollup.folder), "");
+  const models = await page.evaluate(async () => {
+    const F = window.__FIXTURES__, real = F.aiModels;
+    const named = (id) => ({ provider: "x", id, name: "n", enabled: true });
+    F.aiModels = { ok: true, models: ["meta-llama/llama-3.3-70b:free", "C:\\models\\my model.gguf", 'a" onfocus="b', "<img>", "--allow-paid", "y".repeat(201)].map(named) };
+    window.__aiScreen = true;
+    await providersRefresh();
+    const ids = aiModels.map((m) => m.id);
+    F.aiModels = real;
+    await providersRefresh();
+    window.__aiScreen = false;
+    return ids;
+  });
+  check("a model server's ids that are not names are left out of the list",
+    JSON.stringify(models) === JSON.stringify(["meta-llama/llama-3.3-70b:free", "C:\\models\\my model.gguf"]), JSON.stringify(models));
+  const said = [];
+  const listen = (d) => { said.push(d.message()); d.accept().catch(() => {}); };
+  page.on("dialog", listen);
+  await page.evaluate(() => { window.__pickRefused = "that folder is not accepted"; document.getElementById("local-repo-pick-btn").click(); });
+  await page.waitForTimeout(250);
+  page.off("dialog", listen);
+  await page.evaluate(() => { window.__pickRefused = null; });
+  check("a folder the Manager refuses is said, in its own words", said.some((m) => /not accepted/.test(m)), JSON.stringify(said));
+  const release = await page.evaluate(async () => {
+    window.__releaseBuild = true;
+    await initFakeBanner().catch(() => {});
+    const hidden = document.getElementById("fake-scenario-picker").parentElement.hidden;
+    window.__releaseBuild = false;
+    return hidden;
+  });
+  check("without the scenario commands (a release build) the stub banner shows no picker", release === true, String(release));
 }
 
 check("no console or page errors while rendering either screen", consoleErrors.length === 0,

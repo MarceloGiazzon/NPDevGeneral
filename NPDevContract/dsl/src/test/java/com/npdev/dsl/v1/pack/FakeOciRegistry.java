@@ -65,7 +65,7 @@ class FakeOciRegistry {
         }
         String repository = stripped.substring(0, idx);
         String reference = stripped.substring(idx + "/manifests/".length());
-        Path manifestFile = contentRoot.resolve(repository).resolve("manifests").resolve(reference);
+        Path manifestFile = contentRoot.resolve(repository).resolve("manifests").resolve(fileName(reference));
         if (!Files.isRegularFile(manifestFile)) {
             exchange.sendResponseHeaders(404, -1);
             return;
@@ -103,9 +103,14 @@ class FakeOciRegistry {
     }
 
     void addManifest(String repository, String reference, String manifestJson) throws IOException {
-        Path file = contentRoot.resolve(repository).resolve("manifests").resolve(reference);
+        Path file = contentRoot.resolve(repository).resolve("manifests").resolve(fileName(reference));
         Files.createDirectories(file.getParent());
         Files.writeString(file, manifestJson, StandardCharsets.UTF_8);
+    }
+
+    /** A digest reference holds a colon, which a file name may not on Windows. */
+    private static String fileName(String reference) {
+        return reference.replace(':', '_');
     }
 
     void addBlob(String repository, String digest, byte[] content) throws IOException {

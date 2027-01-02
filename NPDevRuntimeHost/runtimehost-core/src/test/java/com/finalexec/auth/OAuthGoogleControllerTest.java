@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -241,6 +242,29 @@ class OAuthGoogleControllerTest {
         assertEquals("/", OAuthGoogleController.sanitizeNext("javascript:alert(1)"));
         assertEquals("/profile", OAuthGoogleController.sanitizeNext("/profile"));
         assertEquals("/deep/path?x=1", OAuthGoogleController.sanitizeNext("/deep/path?x=1"));
+    }
+
+    /** SEC-APPS-5: a browser drops tabs and newlines from an address, so what is left may name another site. */
+    /** SEC-APPS-8: unless the app's owner turns it on, a social sign-in creates nobody's account. */
+    @Test
+    void socialSignInCreatesNoAccountsUnlessTheOwnerTurnsItOn() {
+        String[] declared = java.util.Arrays.stream(OAuthGoogleController.class.getDeclaredConstructors())
+                .flatMap(constructor -> java.util.Arrays.stream(constructor.getParameters()))
+                .map(parameter -> parameter.getAnnotation(org.springframework.beans.factory.annotation.Value.class))
+                .filter(value -> value != null && value.value().startsWith("${npdev.auth.oauth.signup-enabled"))
+                .map(org.springframework.beans.factory.annotation.Value::value)
+                .toArray(String[]::new);
+        assertArrayEquals(new String[] {"${npdev.auth.oauth.signup-enabled:false}"}, declared);
+    }
+
+    @Test
+    void aNextWithAControlCharacterIsRefused() {
+        for (String control : new String[] {"\t", "\n", "\r", "\u0000", "\u007f"}) {
+            assertEquals("/", OAuthGoogleController.sanitizeNext("/" + control + "/evil.example/x"), "U+"
+                    + Integer.toHexString(control.charAt(0)));
+        }
+        assertEquals("/x/driver/", OAuthGoogleController.sanitizeNext("/x/driver/"));
+        assertEquals("/search?q=a%20b#top", OAuthGoogleController.sanitizeNext("/search?q=a%20b#top"));
     }
 
     // The open-redirect guard must be total: even the redirected Location header can never point

@@ -94,6 +94,7 @@
   "pages.change.errPasswordTooCommon": "That password is too common. Choose another one.",
   "pages.change.errPasswordMatchesUsername": "The password cannot be the same as the username.",
   "pages.change.errInvalidOldPassword": "Current password is incorrect.",
+  "pages.change.errTooManyAttempts": "Too many attempts. Wait a few minutes and try again.",
   "pages.change.errIdentityPackNotComposed": "This application has no sign-in configured.",
   "pages.change.errTokenIssuanceUnavailable": "This environment does not allow changing the password (no signing key).",
   "pages.change.errPasswordTooShort": "The new password must have at least {min} characters.",

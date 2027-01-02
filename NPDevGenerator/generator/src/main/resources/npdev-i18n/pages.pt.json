@@ -94,6 +94,7 @@
   "pages.change.errPasswordTooCommon": "Essa senha é muito comum. Escolha outra.",
   "pages.change.errPasswordMatchesUsername": "A senha não pode ser igual ao nome de usuário.",
   "pages.change.errInvalidOldPassword": "A senha atual está incorreta.",
+  "pages.change.errTooManyAttempts": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
   "pages.change.errIdentityPackNotComposed": "Este aplicativo não tem login configurado.",
   "pages.change.errTokenIssuanceUnavailable": "Este ambiente não permite alterar a senha (sem chave de assinatura).",
   "pages.change.errPasswordTooShort": "A nova senha deve ter pelo menos {min} caracteres.",

@@ -156,8 +156,21 @@ def read_record(build_root: Path, job_id: str) -> dict | None:
         return None
 
 
+_PASSWORD_FLAG = re.compile(r"--(?:[a-z]+-)*password", re.IGNORECASE)
+
+
 def redact_argv(argv: list[str]) -> list[str]:
-    return [npdev_redact.redact_text(a, classes=("secret",))[0] for a in argv]
+    """Each argument with its secrets hidden; the value after a `--...password` flag always, whatever it looks like."""
+    out = [npdev_redact.redact_text(a, classes=("secret",))[0] for a in argv]
+    for i, a in enumerate(argv):
+        flag, sep, value = a.partition("=")
+        if not _PASSWORD_FLAG.fullmatch(flag):
+            continue
+        if sep and value:
+            out[i] = f"{flag}=<redacted:password>"
+        elif not sep and i + 1 < len(argv):
+            out[i + 1] = "<redacted:password>"
+    return out
 
 
 def launcher_info(env: dict | None = None) -> dict:

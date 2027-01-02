@@ -127,6 +127,8 @@ public final class PackAddMain {
      * same tree hash the cache computed during fetch). If verification fails, the result starts
      * with {@code "FAIL"} and is a hard refusal. If no signature is present, the result starts with
      * {@code "WARN"} -- trust mode is warn-by-default, so unsigned packs are allowed but reported.
+     * A signature that does match starts with {@code "SELF-SIGNED"}, never "verified": it is checked
+     * with the key inside the pack, so it shows the file is consistent, not who made it.
      */
     private static List<String> verifyPackSignatures(ModelSourceResolver.PackCliResolution resolution) {
         List<String> results = new ArrayList<>();
@@ -164,7 +166,10 @@ public final class PackAddMain {
                 String expectedDigest = PackSigningDigest.of(packJsonPath.getParent());
 
                 if (PackSigner.verify(signature, expectedDigest)) {
-                    results.add("OK: pack '" + packId + "' signature verified (" + algorithm + ")");
+                    // The key that checked it came out of the same pack.json: anyone who changes the pack can sign it
+                    // again with a key of their own. Trust is a key the PERSON pinned (`npdev pack trust`).
+                    results.add("SELF-SIGNED: pack '" + packId + "' is signed with a key it carries itself ("
+                            + algorithm + "): the content matches that signature, which proves no trust");
                 } else {
                     results.add("FAIL: pack '" + packId + "' signature verification failed -- "
                             + "the pack content does not match the signed digest (tampered or corrupted)");

@@ -137,11 +137,22 @@ where
     res
 }
 
-/// Process layer: the command line that was run (raw; redacted when a report is built).
+/// The value that follows a password flag is never kept: the report's redaction rules read `password=...`, not a
+/// value given as the next argument.
+fn mask_passwords(mut argv: Vec<String>) -> Vec<String> {
+    for i in 1..argv.len() {
+        if argv[i - 1].starts_with("--") && argv[i - 1].ends_with("password") {
+            argv[i] = "<redacted>".to_string();
+        }
+    }
+    argv
+}
+
+/// Process layer: the command line that was run (passwords masked; redacted again when a report is built).
 pub fn note_command(argv: Vec<String>, cwd: Option<String>) {
     if let Ok(id) = CURRENT.try_with(|c| *c) {
         with_record(id, |r| {
-            r.argv = argv;
+            r.argv = mask_passwords(argv);
             r.cwd = cwd;
         });
     }
@@ -152,7 +163,7 @@ pub fn note_command(argv: Vec<String>, cwd: Option<String>) {
 pub fn note_output(argv: Vec<String>, cwd: Option<String>, stdout: &[u8], stderr: &[u8], code: Option<i32>) {
     if let Ok(id) = CURRENT.try_with(|c| *c) {
         with_record(id, |r| {
-            r.argv = argv;
+            r.argv = mask_passwords(argv);
             r.cwd = cwd;
             r.exit_code = code;
             for l in String::from_utf8_lossy(stdout).lines() {
@@ -325,6 +336,27 @@ mod tests {
         running.running = true;
         q.push_back(running);
         assert_eq!(unresolved_in(&q).map(|r| r.id), Some(3));
+    }
+
+    /// The command line goes into the "Get help with this error" report, which people paste into an AI chat, and the
+    /// redaction rules only see `password=...`, not a value that follows its flag.
+    #[tokio::test]
+    async fn a_password_given_on_a_command_line_is_not_recorded() {
+        let _serial = serial_test_guard();
+        let argv = |rest: &[&str]| rest.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let _ = recorded::<(), _>("unit-test-argv", async {
+            note_command(argv(&["python", "npdev_cli.py", "init", "--db-password", "hunter2", "--db-port", "5432"]), None);
+            Ok(())
+        })
+        .await;
+        assert_eq!(latest(Some("unit-test-argv")).unwrap().argv,
+                   argv(&["python", "npdev_cli.py", "init", "--db-password", "<redacted>", "--db-port", "5432"]));
+        let _ = recorded::<(), _>("unit-test-output", async {
+            note_output(argv(&["npdev", "db", "test-connection", "--db-password", "hunter2"]), None, b"", b"", Some(1));
+            Ok(())
+        })
+        .await;
+        assert_eq!(latest(Some("unit-test-output")).unwrap().argv.last().unwrap(), "<redacted>");
     }
 
     #[tokio::test]

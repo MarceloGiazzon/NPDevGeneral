@@ -65,6 +65,32 @@ public final class JwtSigner {
      * can be ended without bumping the user's token_version (which would end all of them).
      */
     public String sign(String tenantId, String actorId, Iterable<String> roles, int tokenVersion, String sessionId) {
+        Map<String, Object> session = sessionId == null || sessionId.isBlank() ? Map.of() : Map.of("sid", sessionId);
+        return signWith(tenantId, actorId, roles, tokenVersion, session);
+    }
+
+    /**
+     * A token for an AI assistant: {@link McpTokenClaims#USE} marks it, so the sign-in filter accepts it on the MCP
+     * endpoint only.
+     *
+     * @param clientId the connected app, or null when the person made the token by hand
+     * @param grantId  the connection it came from, or null; a token with one dies when that connection is removed
+     */
+    public String signMcp(String tenantId, String actorId, Iterable<String> roles, int tokenVersion, String clientId,
+                          String grantId) {
+        Map<String, Object> marks = new LinkedHashMap<>();
+        marks.put(McpTokenClaims.USE, McpTokenClaims.USE_MCP);
+        if (clientId != null) {
+            marks.put(McpTokenClaims.CLIENT, clientId);
+        }
+        if (grantId != null) {
+            marks.put(McpTokenClaims.GRANT, grantId);
+        }
+        return signWith(tenantId, actorId, roles, tokenVersion, marks);
+    }
+
+    private String signWith(String tenantId, String actorId, Iterable<String> roles, int tokenVersion,
+                            Map<String, Object> more) {
         try {
             long nowEpochSeconds = System.currentTimeMillis() / 1000L;
             Map<String, Object> header = new LinkedHashMap<>();
@@ -84,9 +110,7 @@ public final class JwtSigner {
             claims.put("tenant_id", tenantId);
             claims.put("roles", roles);
             claims.put("tv", tokenVersion);
-            if (sessionId != null && !sessionId.isBlank()) {
-                claims.put("sid", sessionId);
-            }
+            claims.putAll(more);
 
             String headerSegment = base64UrlEncode(objectMapper.writeValueAsBytes(header));
             String payloadSegment = base64UrlEncode(objectMapper.writeValueAsBytes(claims));

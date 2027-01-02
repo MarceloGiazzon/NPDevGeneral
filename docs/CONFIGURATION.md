@@ -211,7 +211,7 @@ Self-signup by e-mail (`POST /api/auth/signup`, **off by default**; needs a boun
 | `npdev.auth.signup.enabled` | `NPDEV_AUTH_SIGNUP_ENABLED` | Default `false`. When `false` the endpoint answers `404 signup_disabled` and the login page shows no e-mail form. When `true`, a visitor enters an e-mail address and is mailed a 24-hour one-time link (`npdev.auth.password-reset.link-base-url` + token + `&signup=1`; the bare code when that is unset) to choose a password; until then the account cannot sign in. Every outcome answers the same generic `200` (no account enumeration), is throttled per (e-mail, IP), and always lands in the home tenant. |
 | `npdev.auth.signup.default-roles` | `NPDEV_AUTH_SIGNUP_DEFAULT_ROLES` | Comma list, default `USER`. `ADMIN` or `SUPERUSER` here fails startup (when signup is enabled). |
 | `npdev.auth.signup.allowed-domains` | `NPDEV_AUTH_SIGNUP_ALLOWED_DOMAINS` | Comma list of e-mail domains allowed to sign up; empty = any. A foreign domain still gets the generic `200` but no mail and no account. |
-| `npdev.auth.oauth.signup-enabled` | `NPDEV_AUTH_OAUTH_SIGNUP_ENABLED` | Default `true` (a provider sign-in with an unknown verified e-mail creates the account, as before). `false` refuses that with `oauth_signup_disabled`; existing accounts and explicit provider linking are unaffected. |
+| `npdev.auth.oauth.signup-enabled` | `NPDEV_AUTH_OAUTH_SIGNUP_ENABLED` | Default `false`: a provider sign-in with an unknown verified e-mail is refused with `oauth_signup_disabled`. `true` creates the account for it, so limit the domains too. Existing accounts and explicit provider linking are unaffected. |
 
 Apps whose credential table has extra required columns (WmsOffice's `entidade_id`) cannot use self-signup:
 the account insert fails, one WARNING is logged, and the response stays the generic `200`.
@@ -238,7 +238,7 @@ it is `localhost`; the generated Compose file passes `https://NPDEV_PUBLIC_HOST`
 address. With none of these, a provider button answers "not ready" and names `NPDEV_PUBLIC_BASE_URL`
 (`docs/reference/AGENT_ACCESS.md`).
 
-An unknown verified e-mail creates an account (see `npdev.auth.oauth.signup-enabled` above). An e-mail that belongs to an
+An unknown verified e-mail creates an account only when `npdev.auth.oauth.signup-enabled` (above) is `true`. An e-mail that belongs to an
 existing account not yet linked to the provider is refused (`email_exists_requires_link`): sign in with the password,
 then open `/api/auth/oauth/<id>/authorize?purpose=link` (there is no button for this yet).
 

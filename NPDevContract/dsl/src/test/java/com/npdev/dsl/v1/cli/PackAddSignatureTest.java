@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,8 +53,12 @@ class PackAddSignatureTest {
         assertEquals(0, PackAddMain.run(new String[] {model.toString(), "--out", report.toString()}));
         JsonNode ok = MAPPER.readTree(report.toFile());
         assertEquals("ok", ok.get("status").asText());
-        assertTrue(ok.get("signatureWarnings").toString().contains("OK: pack 'demo' signature verified"),
-                "a signed local pack must be verified, not skipped: " + ok.get("signatureWarnings"));
+        String warnings = ok.get("signatureWarnings").toString();
+        assertTrue(warnings.contains("SELF-SIGNED: pack 'demo'"),
+                "a signed local pack must be checked, not skipped: " + warnings);
+        // The key travels inside the pack, so the check proves no trust and must not be reported as if it did.
+        assertTrue(warnings.contains("proves no trust"), warnings);
+        assertFalse(warnings.contains("signature verified") || warnings.contains("OK:"), warnings);
 
         write(packDir.resolve("NOTES.txt"), "tampered after signing");
 

@@ -43,15 +43,27 @@ class OciDistributionClientTest {
         FakeOciRegistry registry = FakeOciRegistry.start(contentRoot);
         try {
             byte[] blobContent = "hello blob".getBytes(StandardCharsets.UTF_8);
-            registry.addBlob("my-repo", "sha256:abc123", blobContent);
+            // The real SHA-256 of "hello blob": the client refuses a blob that does not match the digest that named it.
+            String digest = "sha256:e997afd18e5f6be004fc193aed2c90291e68ab2c7599a62538c935b7fca6ab0f";
+            registry.addBlob("my-repo", digest, blobContent);
 
             OciDistributionClient client = new OciDistributionClient();
-            byte[] result = client.fetchBlob("http://127.0.0.1:" + registry.port(), "my-repo", "sha256:abc123");
+            byte[] result = client.fetchBlob("http://127.0.0.1:" + registry.port(), "my-repo", digest);
 
             assertArrayEquals(blobContent, result);
         } finally {
             registry.stop();
         }
+    }
+
+    @Test
+    void onlyThisMachineIsAskedOverPlainHttp() {
+        assertEquals("https://ghcr.io", OciDistributionClient.baseUrlFor("ghcr.io"));
+        assertEquals("http://127.0.0.1:5000", OciDistributionClient.baseUrlFor("127.0.0.1:5000"));
+        assertEquals("http://localhost:5000", OciDistributionClient.baseUrlFor("localhost:5000"));
+        assertEquals("https://127.0.0.1.example.com", OciDistributionClient.baseUrlFor("127.0.0.1.example.com"));
+        assertEquals("https://localhost.example.com:5000",
+                OciDistributionClient.baseUrlFor("localhost.example.com:5000"));
     }
 
     @Test

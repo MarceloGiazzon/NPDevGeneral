@@ -29,6 +29,10 @@ class ClientAddressTest {
         return request;
     }
 
+    private static String behindOneProxy(HttpServletRequest request) {
+        return ClientAddress.of(request, 1);
+    }
+
     @Test
     void aNullRequestHasNoAddress() {
         assertNull(ClientAddress.of(null));
@@ -40,42 +44,62 @@ class ClientAddressTest {
     }
 
     @Test
+    void unsetMeansNoProxyExceptForAPeerOnThisMachine() {
+        assertEquals(0, ClientAddress.trustedHops(null, "203.0.113.9"));
+        assertEquals(0, ClientAddress.trustedHops(null, "10.0.0.9"));
+        assertEquals(0, ClientAddress.trustedHops(null, null));
+        assertEquals(1, ClientAddress.trustedHops(null, "127.0.0.1"));
+        assertEquals(1, ClientAddress.trustedHops(null, "0:0:0:0:0:0:0:1"));
+        assertEquals(0, ClientAddress.trustedHops(0, "127.0.0.1"), "a setting always wins");
+        assertEquals(2, ClientAddress.trustedHops(2, "203.0.113.9"));
+        // a tunnel or a proxy beside the app: its own entry is the client
+        assertEquals("203.0.113.5", ClientAddress.of(request("127.0.0.1", "6.6.6.6, 203.0.113.5")));
+    }
+
+    /** SEC-APPS-6: with no proxy in front, the header is the caller's own text and must not pick the bucket. */
+    @Test
+    void aClientThatConnectsDirectlyCannotChooseItsOwnAddress() {
+        assertEquals("203.0.113.9", ClientAddress.of(request("203.0.113.9", "6.6.6.6")));
+        assertEquals("10.0.0.9", ClientAddress.of(request("10.0.0.9", "1.1.1.1, 2.2.2.2")));
+    }
+
+    @Test
     void aSingleEntryIsTheClient() {
-        assertEquals("203.0.113.5", ClientAddress.of(request("10.0.0.9", "203.0.113.5")));
+        assertEquals("203.0.113.5", behindOneProxy(request("10.0.0.9", "203.0.113.5")));
     }
 
     @Test
     void theRightMostEntryWinsSoSpoofedLeadingEntriesDoNotChangeTheBucket() {
         String viaProxy = "203.0.113.5";
-        assertEquals(viaProxy, ClientAddress.of(request("10.0.0.9", "1.1.1.1, " + viaProxy)));
-        assertEquals(viaProxy, ClientAddress.of(request("10.0.0.9", "9.9.9.9, 8.8.8.8, 7.7.7.7, " + viaProxy)));
-        assertEquals(viaProxy, ClientAddress.of(request("10.0.0.9", "attacker-picked-" + System.nanoTime() + ", " + viaProxy)));
+        assertEquals(viaProxy, behindOneProxy(request("10.0.0.9", "1.1.1.1, " + viaProxy)));
+        assertEquals(viaProxy, behindOneProxy(request("10.0.0.9", "9.9.9.9, 8.8.8.8, 7.7.7.7, " + viaProxy)));
+        assertEquals(viaProxy, behindOneProxy(request("10.0.0.9", "attacker-picked-" + System.nanoTime() + ", " + viaProxy)));
     }
 
     @Test
     void blankEntriesAreSkippedFromTheRight() {
-        assertEquals("203.0.113.5", ClientAddress.of(request("10.0.0.9", "1.1.1.1, 203.0.113.5, ,  ,")));
-        assertEquals("203.0.113.5", ClientAddress.of(request("10.0.0.9", "  203.0.113.5  ")));
+        assertEquals("203.0.113.5", behindOneProxy(request("10.0.0.9", "1.1.1.1, 203.0.113.5, ,  ,")));
+        assertEquals("203.0.113.5", behindOneProxy(request("10.0.0.9", "  203.0.113.5  ")));
     }
 
     @Test
     void aHeaderWithNothingUsableFallsBackToTheSocketPeer() {
-        assertEquals("10.0.0.9", ClientAddress.of(request("10.0.0.9", "")));
-        assertEquals("10.0.0.9", ClientAddress.of(request("10.0.0.9", "   ")));
-        assertEquals("10.0.0.9", ClientAddress.of(request("10.0.0.9", ", ,")));
+        assertEquals("10.0.0.9", behindOneProxy(request("10.0.0.9", "")));
+        assertEquals("10.0.0.9", behindOneProxy(request("10.0.0.9", "   ")));
+        assertEquals("10.0.0.9", behindOneProxy(request("10.0.0.9", ", ,")));
     }
 
     @Test
     void whenAProxyAddsASecondHeaderLineTheNewestLineIsTheOneItWrote() {
-        assertEquals("203.0.113.5", ClientAddress.of(request("10.0.0.9", "6.6.6.6", "203.0.113.5")));
+        assertEquals("203.0.113.5", behindOneProxy(request("10.0.0.9", "6.6.6.6", "203.0.113.5")));
         // an empty last line does not erase what an earlier line carried
-        assertEquals("6.6.6.6", ClientAddress.of(request("10.0.0.9", "6.6.6.6", " ")));
+        assertEquals("6.6.6.6", behindOneProxy(request("10.0.0.9", "6.6.6.6", " ")));
     }
 
     @Test
     void anOversizedEntryIsClippedSoItCannotBloatABucketKey() {
         String junk = "x".repeat(500);
-        assertEquals(ClientAddress.MAX_LENGTH, ClientAddress.of(request("10.0.0.9", "1.1.1.1, " + junk)).length());
+        assertEquals(ClientAddress.MAX_LENGTH, behindOneProxy(request("10.0.0.9", "1.1.1.1, " + junk)).length());
     }
 
     @Test
@@ -85,10 +109,10 @@ class ClientAddressTest {
         assertEquals("203.0.113.5", ClientAddress.of(request("10.0.0.9", "6.6.6.6, 203.0.113.5", "10.1.1.1"), 2));
         assertEquals("6.6.6.6", ClientAddress.of(request("10.0.0.9", chain), 9), "a chain shorter than configured");
         assertEquals("10.0.0.9", ClientAddress.of(request("10.0.0.9", chain), 0), "no proxy: the header is ignored");
-        assertEquals(1, ClientAddress.trustedHops(null));
-        assertEquals(1, ClientAddress.trustedHops("many"));
-        assertEquals(0, ClientAddress.trustedHops("-1"));
-        assertEquals(3, ClientAddress.trustedHops(" 3 "));
+        assertNull(ClientAddress.configuredHops(null));
+        assertNull(ClientAddress.configuredHops("many"));
+        assertEquals(0, ClientAddress.configuredHops("-1"));
+        assertEquals(3, ClientAddress.configuredHops(" 3 "));
 
         assertNull(ClientAddress.rightMostEntry(null));
         assertNull(ClientAddress.rightMostEntry(""));
@@ -127,7 +151,7 @@ class ClientAddressTest {
     @Test
     void aWrapperThatHidesTheHeaderAndRewritesThePeerDoesNotHideTheProxyEntry() {
         MockHttpServletRequest container = request("10.0.0.9", "1.1.1.1, 203.0.113.5");
-        assertEquals("203.0.113.5", ClientAddress.of(new HidingWrapper(container, "1.1.1.1")));
+        assertEquals("203.0.113.5", behindOneProxy(new HidingWrapper(container, "1.1.1.1")));
     }
 
     @Test
@@ -152,6 +176,6 @@ class ClientAddressTest {
         HttpServletRequest wrapped = seenByTheApp.get();
         assertEquals("1.1.1.1", wrapped.getRemoteAddr(), "premise: Spring's filter answers the spoofable first entry");
         assertNull(wrapped.getHeader("X-Forwarded-For"), "premise: Spring's filter hides the header");
-        assertEquals("203.0.113.5", ClientAddress.of(wrapped));
+        assertEquals("203.0.113.5", behindOneProxy(wrapped));
     }
 }

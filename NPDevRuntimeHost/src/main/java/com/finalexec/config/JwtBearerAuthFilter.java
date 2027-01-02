@@ -2,6 +2,8 @@ package com.finalexec.config;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.agent.LoopbackToolCall;
+import com.finalexec.auth.McpTokenClaims;
 import com.npdev.generated.runtime.config.RuntimeApiKeyAuthFilter;
 import com.npdev.kernel.ports.RequestPaths;
 import jakarta.servlet.FilterChain;
@@ -30,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 public class JwtBearerAuthFilter extends OncePerRequestFilter {
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -95,6 +98,8 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
      * 401 so a model reload that flips OAuth applies at once; never consulted for any other path.
      */
     private final Function<HttpServletRequest, String> mcpResourceMetadataUrl;
+    /** Whether the connection an assistant's token came from still stands ({@link McpTokenClaims#GRANT}). */
+    private final Predicate<String> mcpGrantActive;
 
     public JwtBearerAuthFilter(
             ObjectMapper objectMapper,
@@ -114,12 +119,26 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             String publicKeyPath,
             Function<HttpServletRequest, String> mcpResourceMetadataUrl
     ) {
+        // No way to look a connection up: a token that names one is refused, never trusted.
+        this(objectMapper, resourceLoader, issuer, audience, publicKeyPath, mcpResourceMetadataUrl, grant -> false);
+    }
+
+    public JwtBearerAuthFilter(
+            ObjectMapper objectMapper,
+            ResourceLoader resourceLoader,
+            String issuer,
+            String audience,
+            String publicKeyPath,
+            Function<HttpServletRequest, String> mcpResourceMetadataUrl,
+            Predicate<String> mcpGrantActive
+    ) {
         this.objectMapper = objectMapper;
         this.resourceLoader = resourceLoader;
         this.issuer = normalize(issuer);
         this.audience = normalize(audience);
         this.publicKeyPath = normalize(publicKeyPath);
         this.mcpResourceMetadataUrl = mcpResourceMetadataUrl;
+        this.mcpGrantActive = mcpGrantActive;
     }
 
     @Override
@@ -258,13 +277,49 @@ public class JwtBearerAuthFilter extends OncePerRequestFilter {
             return;
         }
 
+        Map<String, Object> claims;
         try {
-            Map<String, Object> claims = validateAndExtractClaims(token);
-            request.setAttribute(RuntimeApiKeyAuthFilter.CLAIMS_ATTRIBUTE, claims);
-            filterChain.doFilter(request, response);
+            claims = validateAndExtractClaims(token);
         } catch (JwtValidationException ex) {
             reject(request, response, ex.errorCode(), true);
+            return;
         }
+        if (claims.get(McpTokenClaims.USE) != null) {
+            if (!mayUseAssistantToken(request, claims)) {
+                reject(request, response, "mcp_token_only", true);
+                return;
+            }
+            Object grant = claims.get(McpTokenClaims.GRANT);
+            if (grant != null) {
+                boolean active;
+                try {
+                    active = mcpGrantActive.test(String.valueOf(grant));
+                } catch (RuntimeException unknown) {
+                    logger.warn("Could not check whether the assistant's connection still stands: "
+                            + unknown.getMessage());
+                    response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"error\":\"authorization_check_unavailable\"}");
+                    return;
+                }
+                if (!active) {
+                    reject(request, response, "mcp_grant_revoked", true);
+                    return;
+                }
+            }
+        }
+        request.setAttribute(RuntimeApiKeyAuthFilter.CLAIMS_ATTRIBUTE, claims);
+        filterChain.doFilter(request, response);
+    }
+
+    /**
+     * An AI assistant's token opens the MCP endpoint, and this app's own loopback calls that run one of its tools.
+     * Everything else it is refused: the assistant was given the tools the model exposes, not the REST API.
+     */
+    private static boolean mayUseAssistantToken(HttpServletRequest request, Map<String, Object> claims) {
+        return McpTokenClaims.USE_MCP.equals(claims.get(McpTokenClaims.USE))
+                && (MCP_PATH.equals(RequestPaths.routed(request.getRequestURI(), request.getContextPath()))
+                        || LoopbackToolCall.proves(request.getHeader(LoopbackToolCall.HEADER), request.getRemoteAddr()));
     }
 
     /**

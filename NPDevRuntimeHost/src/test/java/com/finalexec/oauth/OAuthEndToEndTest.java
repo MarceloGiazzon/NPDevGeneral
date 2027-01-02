@@ -2,6 +2,8 @@ package com.finalexec.oauth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finalexec.agent.AgentApiExecutor;
+import com.finalexec.agent.LoopbackToolCall;
 import com.finalexec.auth.JwtSigner;
 import com.finalexec.config.JwtBearerAuthFilter;
 import com.finalexec.config.ModelHolder;
@@ -17,6 +19,7 @@ import com.npdev.kernel.dbschema.NpdevOAuthClientTable;
 import com.npdev.kernel.dbschema.NpdevOAuthRefreshTokenTable;
 import com.npdev.kernel.storage.sql.H2Dialect;
 import com.npdev.kernel.storage.sql.SqlDialect;
+import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +38,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import javax.sql.DataSource;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -58,6 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -99,6 +105,16 @@ class OAuthEndToEndTest {
         public Map<String, Object> mcp(HttpServletRequest request) {
             Map<?, ?> claims = (Map<?, ?>) request.getAttribute("npdev.auth.claims");
             return Map.of("sub", claims.get("sub"), "tenant", claims.get("tenant_id"), "roles", claims.get("roles"));
+        }
+    }
+
+    /** Stands in for the rest of the REST API: anything the filter lets through answers 200. */
+    @RestController
+    static class RestStub {
+        @RequestMapping({"/api/concepts/{name}", "/api/auth/invite", "/api/admin/credentials", "/api/auth/sessions",
+                "/api/agent/mcp-token"})
+        public Map<String, Object> rest() {
+            return Map.of("ok", true);
         }
     }
 
@@ -159,12 +175,13 @@ class OAuthEndToEndTest {
 
         JwtBearerAuthFilter filter = new JwtBearerAuthFilter(mapper, new DefaultResourceLoader(), ISS, AUD,
                 publicKey.toString(),
-                request -> settings.enabled() ? PublicBaseUrl.resourceMetadataUrl(baseUrl.of(request)) : null);
+                request -> settings.enabled() ? PublicBaseUrl.resourceMetadataUrl(baseUrl.of(request)) : null,
+                grant -> settings.enabled() && store.isFamilyActive(grant, Clock.systemUTC().instant()));
         mvc = MockMvcBuilders.standaloneSetup(
                         new OAuthMetadataController(settings, baseUrl),
                         new OAuthServerController(settings, store, ephemeral, minter, recorder, baseUrl),
                         new OAuthConsentApiController(settings, store, ephemeral, recorder, callers, minter),
-                        new McpStub())
+                        new McpStub(), new RestStub())
                 .addFilters(filter).build();
 
         loginJwt = new JwtSigner(mapper, keys.getPrivate(), ISS, AUD, 3600).sign("acme", "ana", List.of("Driver"), 3);
@@ -306,6 +323,106 @@ class OAuthEndToEndTest {
                 bad.getResponse().getHeader("WWW-Authenticate"));
 
         assertEquals(List.of("oauth.client.registered", "oauth.consent.granted", "oauth.token.issued"), audit);
+    }
+
+    private int status(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content("{}")).andReturn()
+                .getResponse().getStatus();
+    }
+
+    /** SEC-APPS-2: what an AI assistant holds opens the MCP endpoint and nothing else. */
+    @Test
+    void theAssistantsAccessTokenIsRefusedOutsideTheMcpEndpoint() throws Exception {
+        String clientId = registerClient();
+        String access = exchange(clientId, allow(authorize(clientId))).get("access_token").asText();
+
+        assertEquals(200, status(withBearer(post("/api/mcp"), access)), "the MCP endpoint takes it");
+        for (String path : new String[] {"/api/concepts/customers", "/api/auth/invite", "/api/admin/credentials",
+                "/api/auth/sessions", "/api/agent/mcp-token", "/api/oauth/connections", "/api/oauth/consent/x"}) {
+            assertEquals(401, status(withBearer(get(path), access)), path);
+            assertEquals(401, status(get(path).cookie(new Cookie("npdev_jwt", access))), "as a cookie: " + path);
+        }
+        assertEquals(401, status(withBearer(post("/api/mcp/../concepts/customers"), access)), "no dot-segment walk");
+        // The good case: an ordinary sign-in token keeps working on both.
+        assertEquals(200, status(withBearer(get("/api/concepts/customers"), loginJwt)));
+        assertEquals(200, status(withBearer(post("/api/mcp"), loginJwt)));
+    }
+
+    @Test
+    void disconnectingTheAppRefusesItsAccessTokenAtOnce() throws Exception {
+        String clientId = registerClient();
+        String access = exchange(clientId, allow(authorize(clientId))).get("access_token").asText();
+        String other = registerClient();
+        String others = exchange(other, allow(authorize(other))).get("access_token").asText();
+        assertEquals(200, status(withBearer(post("/api/mcp"), access)));
+
+        assertEquals(200, mvc.perform(withBearer(delete("/api/oauth/connections/" + clientId), loginJwt)).andReturn()
+                .getResponse().getStatus());
+
+        MvcResult refused = mvc.perform(withBearer(post("/api/mcp").contentType(MediaType.APPLICATION_JSON)
+                .content("{}"), access)).andReturn();
+        assertEquals(401, refused.getResponse().getStatus(), "the connection was removed");
+        assertTrue(refused.getResponse().getHeader("WWW-Authenticate").startsWith("Bearer error=\"invalid_token\""),
+                "the client is told to connect again");
+        assertEquals(200, status(withBearer(post("/api/mcp"), others)), "the other app stays connected");
+    }
+
+    /** The request headers an MCP tool call really sends to the app, captured on a loopback socket. */
+    private Map<String, String> headersOfAToolCall(String access, String channel) throws Exception {
+        Map<String, String> seen = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        HttpServer app = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
+        app.createContext("/", exchange -> {
+            exchange.getRequestHeaders().forEach((name, values) -> seen.put(name, values.get(0)));
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        app.start();
+        try {
+            new AgentApiExecutor(mapper, () -> app.getAddress().getPort()).getJson("/api/concepts/rides",
+                    new AgentApiExecutor.Credentials("Authorization", "Bearer " + access, channel));
+        } finally {
+            app.stop(0);
+        }
+        return seen;
+    }
+
+    private int statusFrom(String address, MockHttpServletRequestBuilder request) throws Exception {
+        return status(request.with(sent -> {
+            sent.setRemoteAddr(address);
+            return sent;
+        }));
+    }
+
+    /** The MCP endpoint runs a tool by calling the app's own REST API with the assistant's token: that still works. */
+    @Test
+    void theAppsOwnToolCallStillReachesTheRestApiAndNobodyElseCanPoseAsIt() throws Exception {
+        String clientId = registerClient();
+        String access = exchange(clientId, allow(authorize(clientId))).get("access_token").asText();
+        Map<String, String> toolCall = headersOfAToolCall(access, "mcp");
+        String proof = toolCall.get(LoopbackToolCall.HEADER);
+        assertNotNull(proof, "the executor says who it is: " + toolCall.keySet());
+        assertNull(headersOfAToolCall(access, "telegram").get(LoopbackToolCall.HEADER), "only for MCP tools");
+
+        MockHttpServletRequestBuilder rides = withBearer(get("/api/concepts/rides"), access)
+                .header(LoopbackToolCall.HEADER, proof);
+        assertEquals(200, statusFrom("127.0.0.1", rides));
+        assertEquals(401, statusFrom("203.0.113.9", rides), "the secret counts only from this machine");
+        assertEquals(401, statusFrom("127.0.0.1",
+                withBearer(get("/api/concepts/rides"), access).header(LoopbackToolCall.HEADER, "guess")));
+
+        assertEquals(200, mvc.perform(withBearer(delete("/api/oauth/connections/" + clientId), loginJwt)).andReturn()
+                .getResponse().getStatus());
+        assertEquals(401, statusFrom("127.0.0.1", rides), "a removed connection stops its tool calls too");
+    }
+
+    /** A claim of the same name from another issuer (Amazon Cognito has "token_use") restricts nothing. */
+    @Test
+    void aTokenWithoutNpdevsOwnMarkIsAnOrdinarySignInToken() throws Exception {
+        assertEquals(200, status(withBearer(get("/api/concepts/customers"), loginJwt)));
+        String manual = new JwtSigner(mapper, keys.getPrivate(), ISS, AUD, 3600)
+                .signMcp("acme", "ana", List.of("Driver"), 3, null, null);
+        assertEquals(200, status(withBearer(post("/api/mcp"), manual)), "a token made by hand opens the MCP endpoint");
+        assertEquals(401, status(withBearer(get("/api/concepts/customers"), manual)), "and nothing else");
     }
 
     @Test

@@ -64,7 +64,7 @@ public final class DockerDeploymentEmitter {
             NPDEV_OAUTH_GITHUB_CLIENT_SECRET: ${NPDEV_OAUTH_GITHUB_CLIENT_SECRET:-}
             NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS: ${NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS:-}
             NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS: ${NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS:-}
-            NPDEV_AUTH_OAUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_OAUTH_SIGNUP_ENABLED:-true}
+            NPDEV_AUTH_OAUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_OAUTH_SIGNUP_ENABLED:-false}
             # Public self-signup by e-mail (needs the mail capability).
             NPDEV_AUTH_SIGNUP_ENABLED: ${NPDEV_AUTH_SIGNUP_ENABLED:-false}
             NPDEV_AUTH_SIGNUP_DEFAULT_ROLES: ${NPDEV_AUTH_SIGNUP_DEFAULT_ROLES:-USER}
@@ -246,8 +246,9 @@ public final class DockerDeploymentEmitter {
             # NPDEV_OAUTH_GITHUB_CLIENT_SECRET=
             # NPDEV_AUTH_OAUTH_GOOGLE_ALLOWED_DOMAINS=
             # NPDEV_AUTH_OAUTH_GITHUB_ALLOWED_DOMAINS=
-            # false = a provider sign-in works only for people who already have an account.
-            # NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=true
+            # A provider sign-in works only for people who already have an account. true = it also creates the
+            # account for anyone with a Google or GitHub login (limit them with the allowed domains above).
+            # NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=false
             # Public self-signup by e-mail (needs the mail capability).
             # NPDEV_AUTH_SIGNUP_ENABLED=false
             # NPDEV_AUTH_SIGNUP_DEFAULT_ROLES=USER

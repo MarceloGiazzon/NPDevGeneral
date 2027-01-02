@@ -37,8 +37,8 @@ import java.util.zip.ZipInputStream;
  *
  * <p><b>OCI substrate: fully implemented</b> -- uses a minimal OCI Distribution API v2 HTTP client
  * ({@link OciDistributionClient}) built on {@code java.net.http.HttpClient}, with Bearer token
- * authentication (the realm/service/scope challenge-response dance). The blob format is a zip file
- * containing the pack tree. Verified end-to-end against a test-only fake registry
+ * authentication (the realm/service/scope challenge-response dance), HTTPS and a SHA-256 digest check of what is
+ * received (see that class). The blob format is a zip file containing the pack tree. Verified end-to-end against a test-only fake registry
  * ({@code FakeOciRegistry}) that exercises the full fetch->cache->offline-read pipeline.
  */
 public final class RemotePackFetcher {
@@ -180,7 +180,7 @@ public final class RemotePackFetcher {
     }
 
     private static FetchResult fetchOci(OciCoordinate oci, PackCache cache) throws IOException {
-        String registryBaseUrl = "http://" + oci.registry();
+        String registryBaseUrl = OciDistributionClient.baseUrlFor(oci.registry());
         OciDistributionClient client = new OciDistributionClient();
 
         String manifestJson = client.fetchManifest(registryBaseUrl, oci.repository(), oci.reference());

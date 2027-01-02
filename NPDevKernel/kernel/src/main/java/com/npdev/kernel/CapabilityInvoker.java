@@ -256,6 +256,16 @@ final class CapabilityInvoker {
         return step.getConceptWrite() != null && step.getConceptWrite().isCreate() && "skip".equals(step.getIfExists());
     }
 
+    /**
+     * A model may name a persistence capability anything (a second store, a pack's "x::persistence"): the declared type
+     * says what it is. The tenant stamp and the access check of a step both ask here.
+     */
+    static boolean isPersistenceCall(FlowStepDefinition step) {
+        String name = step.getCapability() == null ? "" : step.getCapability().trim();
+        return "persistence".equalsIgnoreCase(name) || "PersistenceCapability".equalsIgnoreCase(name)
+                || "PersistenceCapability".equalsIgnoreCase(step.getCapabilityType());
+    }
+
     /** FORM P3-T5c: a unique-constraint / duplicate-key conflict (what {@code createConcept ifExists: skip} tolerates). */
     static boolean isUniqueViolation(CapabilityError error) {
         if (error == null || error.message() == null) {
@@ -931,12 +941,9 @@ final class CapabilityInvoker {
                 && step.getCapability() != null
                 && step.getOperation() != null) {
 
-            String capName = step.getCapability().trim().toLowerCase();
             String opName = step.getOperation().trim().toLowerCase();
-            // A model may name a persistence capability anything (a second store, a pack's "x::persistence"):
-            // the declared type says what it is, and every stamp below is what keeps a flow in its own tenant.
-            boolean isPersistence = "persistence".equals(capName)
-                    || "PersistenceCapability".equalsIgnoreCase(step.getCapabilityType());
+            // Every stamp below is what keeps a flow in its own tenant.
+            boolean isPersistence = isPersistenceCall(step);
 
             // NPDev convention (debug only for now): infer a concept name for persistence.save
             // from invariant scope or runtime entity name.

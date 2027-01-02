@@ -57,9 +57,36 @@ class LoginControllerClientAddressThrottleTest {
         assertEquals(503, other.getStatusCode().value());
     }
 
+    /** SEC-APPS-6: with no proxy configured, what a direct caller writes in the header picks nothing. */
+    @Test
+    void aDirectCallerCannotBuyAFreshIpBucketWithTheHeader() throws Exception {
+        DataSource down = mock(DataSource.class);
+        when(down.getConnection()).thenThrow(new SQLException("connection refused", "08001"));
+        LoginController controller = new LoginController(down, new ObjectMapper(), new DefaultResourceLoader(),
+                identityModel(), "usuarios", "user_id", "senha_hash",
+                "classpath:npdev/security/test-jwt-private.pem", "https://issuer.npdev.test", "npdev-runtime-beta", 600L);
+
+        for (int attempt = 0; attempt < LoginThrottle.IP_MAX_ATTEMPTS; attempt++) {
+            controller.login(new LoginController.LoginRequest("", "", TENANT),
+                    from("198.18.0.7", "198.51.100." + attempt));
+        }
+
+        ResponseEntity<Map<String, Object>> locked = controller.login(
+                new LoginController.LoginRequest("grace", "pw", TENANT), from("198.18.0.7", "192.0.2.77"));
+        assertEquals(429, locked.getStatusCode().value(), String.valueOf(locked.getBody()));
+        ResponseEntity<Map<String, Object>> other = controller.login(
+                new LoginController.LoginRequest("grace", "pw", TENANT), from("198.18.0.8", "198.51.100.1"));
+        assertEquals(503, other.getStatusCode().value(), "another address is not locked");
+    }
+
+    /** A proxy on this machine (the case that needs no setting). */
     private static MockHttpServletRequest behindProxy(String forwardedFor) {
+        return from("127.0.0.1", forwardedFor);
+    }
+
+    private static MockHttpServletRequest from(String peer, String forwardedFor) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
-        request.setRemoteAddr("10.0.0.9");
+        request.setRemoteAddr(peer);
         request.addHeader("X-Forwarded-For", forwardedFor);
         return request;
     }

@@ -212,9 +212,8 @@ To connect:
 3. Claude Code: `claude mcp add --transport http my-app https://<your-app>/api/mcp` (it opens the browser).
 
 Claude acts with that person's roles and `access` rules, so two people see different numbers and
-tasks. To disconnect: `/agent-link.html` → **Connected apps** → **Disconnect**. Claude can no longer
-renew its access, so it stops working when the current access token runs out (at most
-`accessTokenMinutes`). Ending a person's sessions ("Sign out everywhere" on the Users screen, "Sign out of all
+tasks. To disconnect: `/agent-link.html` → **Connected apps** → **Disconnect**. Claude is refused at
+once. Its token works only on `/api/mcp`, never on the rest of the API. Ending a person's sessions ("Sign out everywhere" on the Users screen, "Sign out of all
 other devices" on the Security page), changing or resetting their password, or deactivating them cuts Claude
 off for that user at once; they connect again by pressing **Allow**.
 

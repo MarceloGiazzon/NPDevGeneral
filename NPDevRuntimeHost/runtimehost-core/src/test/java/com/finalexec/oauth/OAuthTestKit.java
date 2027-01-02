@@ -134,7 +134,8 @@ final class OAuthTestKit {
         }
 
         @Override
-        public Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime) {
+        public Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime,
+                                     String clientId, String grantId) {
             OptionalInt current = tokenVersion(tenantId, username);
             if (current.isEmpty() || current.getAsInt() != grantVersion) {
                 return Optional.empty();

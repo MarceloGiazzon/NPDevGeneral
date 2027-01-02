@@ -28,10 +28,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -121,6 +123,15 @@ class InitExternallyProvisionedTest(unittest.TestCase):
                 target.exists(),
                 "refusing --externally-provisioned for an embedded engine must leave NO directory "
                 "behind -- a half-scaffolded app with a non-zero exit is the trap STOR-15 fixed.")
+
+    def test_the_password_can_come_from_the_environment(self):
+        for given, expected in ((None, "from-env"), ("typed", "typed")):
+            with TemporaryDirectory(prefix="npdev-init-pw-") as tmp, \
+                    mock.patch.dict(os.environ, {"NPDEV_DB_PASSWORD": "from-env"}):
+                target = Path(tmp) / "myapp"
+                self.assertEqual(0, npdev_cli.run_init(_init_args(target, engine="postgres", db_password=given)))
+                written = json.loads((target / "db.definition.json").read_text(encoding="utf-8"))
+                self.assertEqual(expected, written["database"]["password"])
 
 
 if __name__ == "__main__":

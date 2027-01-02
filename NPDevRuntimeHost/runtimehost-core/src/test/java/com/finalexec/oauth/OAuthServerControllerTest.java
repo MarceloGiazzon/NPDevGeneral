@@ -475,6 +475,30 @@ class OAuthServerControllerTest {
                 "client_id", "c-1").getResponse().getStatus(), "the same token works once the fault is gone");
     }
 
+    @Test
+    void aDisconnectInTheMiddleOfARefreshDoesNotReopenTheConnection() throws Exception {
+        store.register(new OAuthStore.OAuthClient("c-1", null, "Claude", List.of(CLAUDE), OAuthTestKit.T0, null));
+        store.insertRefresh(new OAuthStore.RefreshRow(Pkce.sha256Hex("rt-race"), "fam-1.v0", "c-1", "acme", "ana",
+                "mcp", OAuthTestKit.T0, OAuthTestKit.T0.plusSeconds(3600), null, null, null));
+        // The store the controller sees: the person presses Disconnect right after the old token is rotated.
+        OAuthStore disconnectedMidway = (OAuthStore) java.lang.reflect.Proxy.newProxyInstance(
+                OAuthStore.class.getClassLoader(), new Class<?>[] {OAuthStore.class}, (proxy, method, args) -> {
+                    Object result = method.invoke(store, args);
+                    if ("markRotated".equals(method.getName())) {
+                        store.revokeUserClient("acme", "ana", "c-1", OAuthTestKit.T0);
+                    }
+                    return result;
+                });
+        MockMvc racing = MockMvcBuilders.standaloneSetup(new OAuthServerController(settings, disconnectedMidway,
+                ephemeral, minter, audit, new FixedBaseUrl())).build();
+
+        racing.perform(post("/oauth/token").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("grant_type", "refresh_token").param("refresh_token", "rt-race").param("client_id", "c-1"))
+                .andReturn();
+
+        assertFalse(store.isFamilyActive("fam-1.v0", OAuthTestKit.T0), "no live row may survive the disconnect");
+    }
+
     // ------------------------------------------------------------------ revoke
 
     @Test

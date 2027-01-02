@@ -7,6 +7,7 @@ import com.finalexec.controlpanel.SuperUserCredentialAuthFilter;
 import com.finalexec.npdev.service.CredentialRegistryService;
 import com.finalexec.npdev.service.TenantRegistryService;
 import com.finalexec.oauth.OAuthServerController;
+import com.finalexec.oauth.OAuthStore;
 import com.finalexec.oauth.PublicBaseUrl;
 import com.npdev.adapters.authcontext.jwt.JwtAuthenticatedContextResolver;
 import com.npdev.adapters.authz.defaultpolicy.DefaultExecutionAuthorizationPolicy;
@@ -23,6 +24,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ResourceLoader;
+import java.time.Instant;
 
 @Configuration
 public class NpdevAuthConfig {
@@ -218,7 +220,8 @@ public class NpdevAuthConfig {
             @Value("${npdev.auth.jwt.audience:}") String audience,
             @Value("${npdev.auth.jwt.public-key-path:}") String publicKeyPath,
             org.springframework.beans.factory.ObjectProvider<OAuthServerController.Settings> oauthSettings,
-            org.springframework.beans.factory.ObjectProvider<PublicBaseUrl> publicBaseUrl
+            org.springframework.beans.factory.ObjectProvider<PublicBaseUrl> publicBaseUrl,
+            org.springframework.beans.factory.ObjectProvider<OAuthStore> oauthStore
     ) {
         // SURF-8: when the MCP channel's OAuth is enabled, a 401 on /api/mcp carries the RFC 9728 challenge that
         // starts Claude's connection flow; read per request so a model reload that flips OAuth applies at once.
@@ -229,6 +232,11 @@ public class NpdevAuthConfig {
             // B38: no trusted address = a plain 401; the request's own Host header is never published.
             String address = settings != null && base != null && settings.enabled() ? base.of(request) : null;
             return address == null ? null : PublicBaseUrl.resourceMetadataUrl(address);
+        }, grant -> {
+            // "Disconnect" and "revoke" end the access token at once, not only the next refresh.
+            OAuthServerController.Settings settings = oauthSettings.getIfAvailable();
+            OAuthStore store = oauthStore.getIfAvailable();
+            return settings != null && store != null && settings.enabled() && store.isFamilyActive(grant, Instant.now());
         });
     }
 

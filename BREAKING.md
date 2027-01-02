@@ -6,6 +6,14 @@ one-line entry here, in the same commit that makes the change. While NPDev has n
 (owner, 2026-11-12) a change ships without an `npdev migrate` codemod; this repo's own models are
 migrated directly in the same commit. Earlier entries name the codemods written before that.
 
+## 2027-01-01 - assistant tokens work only on `/api/mcp`; social sign-in creates no accounts by default
+
+An OAuth or `/api/agent/mcp-token` token is refused outside `/api/mcp` and dies on disconnect. Social sign-in needs `NPDEV_AUTH_OAUTH_SIGNUP_ENABLED=true` to create accounts. `X-Forwarded-For` is trusted only from this machine unless `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` is set. `AccessTokenMinter.mint` takes the client and the grant.
+
+## 2027-01-01 - `oci://` packs need HTTPS and matching digests; `upgrade --package` refuses another app
+
+`oci://` is fetched over HTTPS (plain HTTP only from this machine) and the manifest and blob must match their sha256. `npdev upgrade --package` refuses a package whose appId differs from the installed one. A compiled flow that calls the record store directly, run for a person, is judged (save) or refused (delete, reads); the validator already refused such a model.
+
 ## 2027-01-01 - an event-triggered flow runs as the system only with `runAs: "system"`
 
 Before, every flow with an event `trigger` ran as the system principal, so whoever could make that event be published got the system's rights through it. Now such a flow runs as the event's actor with the base role `USER` unless it declares `runAs: "system"`; `schedule` and `webhook` triggers still run as the system. Flow and procedure steps can no longer read or write a `system` concept (password hashes, reset tokens, two-step secrets, sessions), whatever they run as. A trigger flow that must write what the person may not adds `"runAs": "system"`. Build the app again.

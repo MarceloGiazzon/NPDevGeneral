@@ -16,12 +16,15 @@ import com.npdev.dsl.v1.validation.ValidationResult;
 import com.npdev.generator.output.GeneratedSourceWriter;
 import com.npdev.generator.strategy.RegenerationPolicy;
 import com.npdev.generator.templates.TemplateEngine;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -80,6 +83,62 @@ class LoginPageEmitterTest {
         assertTrue(html.contains("<div class=\"tabs hidden\""), "the Create account tab starts hidden");
         assertTrue(html.contains("signupAvailable && !mfaActive"), "and is shown only when an account can be created");
         assertTrue(html.contains("id=\"signupProviderNote\" class=\"note hidden\""), "no provider, no provider note");
+    }
+
+    /** SEC-APPS-8: the "provider becomes your account" note only shows where the server says a provider creates one. */
+    @Test
+    void loginPagePromisesAnAccountFromAProviderOnlyWhenTheServerCreatesOne(@TempDir Path tempDir) throws Exception {
+        Path out = emitPage(tempDir, "Login Demo", true);
+        String html = Files.readString(out.resolve("src/main/resources/static/login.html"));
+        assertTrue(html.contains("cfg.oauthSignupEnabled"), "gated on what the server reports for providers");
+    }
+
+    /** SEC-APPS-5: the address the page returns to after sign-in comes from the URL, so it must stay on this site. */
+    @Test
+    void theReturnAddressStaysOnThisSite(@TempDir Path tempDir) throws Exception {
+        Assumptions.assumeTrue(nodeAvailable(), "node not on PATH");
+        Path out = emitPage(tempDir, "Login Demo", true);
+        Path page = out.resolve("src/main/resources/static/login.html");
+        Path script = out.resolve("safe-next.js");
+        Files.writeString(script, """
+                const html = require("fs").readFileSync(process.argv[2], "utf8");
+                const start = html.indexOf("function safeNext(");
+                let depth = 0, end = html.indexOf("{", start);
+                for (; end < html.length; end++) {
+                  if (html[end] === "{") depth++;
+                  if (html[end] === "}" && --depth === 0) break;
+                }
+                const window = { location: { origin: "https://app.example.com" } };
+                const safeNext = eval("(" + html.slice(start, end + 1) + ")");
+                const asks = [
+                  "/\\t/evil.example", "/\\n/evil.example", "/\\r/evil.example", "/ok\\u0000", "/ok\\u007f",
+                  "//evil.example", "/\\\\evil.example", "https://evil.example", "javascript:alert(1)", "evil.example",
+                  "/x/driver/", "/", "/search?q=a%20b#top"
+                ];
+                console.log(JSON.stringify(asks.map(ask => safeNext(ask))));
+                """, StandardCharsets.UTF_8);
+        Process run = new ProcessBuilder("node", script.toString(), page.toString()).redirectErrorStream(true).start();
+        String output = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertTrue(run.waitFor(30, TimeUnit.SECONDS), output);
+        assertEquals(0, run.exitValue(), output);
+        JsonNode answers = MAPPER.readTree(output.substring(output.lastIndexOf('\n') + 1));
+        for (int i = 0; i < 10; i++) {
+            assertEquals("/", answers.get(i).asText(), "case " + i + " refused: " + output);
+        }
+        // The good cases: ordinary in-app addresses still work.
+        assertEquals("/x/driver/", answers.get(10).asText(), output);
+        assertEquals("/", answers.get(11).asText(), output);
+        assertEquals("/search?q=a%20b#top", answers.get(12).asText(), output);
+    }
+
+    private static boolean nodeAvailable() {
+        try {
+            Process process = new ProcessBuilder("node", "--version").redirectErrorStream(true).start();
+            process.getInputStream().readAllBytes();
+            return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (Exception unavailable) {
+            return false;
+        }
     }
 
     @Test

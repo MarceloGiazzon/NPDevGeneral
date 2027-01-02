@@ -33,7 +33,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -49,14 +49,14 @@ CLI_DIR = Path(__file__).resolve().parent.parent
 
 def _build_app(root: Path, *, jar_name: str = "FinalExec-1.0.0.jar", jar_content: bytes = b"jar-bytes-v1",
                server_port: int = 0, db_url: str = "jdbc:h2:file:./data/npdev_sample;MODE=PostgreSQL",
-               engine: str = "H2Local", java_version: str = "17") -> Path:
+               engine: str = "H2Local", java_version: str = "17", app_id: str = "sample-app") -> Path:
     """A minimal synthetic FinalApp tree -- just enough for `npdev_monitor.discovery_rule`/
     `probe_app` to recognize it and for `run_package`/`run_upgrade` to find what they look for.
     Mirrors the REAL layout read from a built sample app before writing this test (see this
     module's own docstring)."""
     (root / "_ops").mkdir(parents=True, exist_ok=True)
     plan = {
-        "appId": root.name, "serverPort": server_port, "defaultSpringProfiles": "dev",
+        "appId": app_id, "serverPort": server_port, "defaultSpringProfiles": "dev",
         "engine": engine, "storageMode": "jdbc", "username": "sa", "password": "super-secret-pw",
         "host": "localhost", "hostPort": 0, "resolvedDatabaseName": "npdev_sample",
         "requestedDatabaseName": "npdev_sample", "physicalDatabase": True,
@@ -688,6 +688,67 @@ class PackageUpgradeKeepsAWayBackTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             npdev_cli.run_package(argparse.Namespace(app=str(self.target), out=str(out), zip=False, force=False))
         self.assertFalse((out / "app" / "_ops" / "upgrade-build.json").exists())
+
+
+class UpgradePackageSaysWhatItDidNotDoTest(unittest.TestCase):
+    """REG-411: a package of another app is refused, and the result says the app was neither started nor checked."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.target = self.tmp / "installed"
+        self._run(self._package("shop", "v1"))
+        (self.target / "data" / "app.mv.db").write_bytes(b"CUSTOMERS")
+
+    def _package(self, app_id: str, version: str) -> Path:
+        source = _build_app(self.tmp / f"src-{app_id}-{version}", jar_content=f"{app_id}-{version}".encode(),
+                            app_id=app_id)
+        out = self.tmp / f"package-{app_id}-{version}"
+        with redirect_stdout(io.StringIO()):
+            npdev_cli.run_package(argparse.Namespace(app=str(source), out=str(out), zip=False, force=False))
+        return out
+
+    def _run(self, package: Path, **extra) -> tuple[int, dict, str]:
+        args = argparse.Namespace(package=str(package), target=str(self.target), force=False, **extra)
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as said:
+            code = npdev_cli.run_upgrade(args)
+        return code, json.loads(out.getvalue()), said.getvalue()
+
+    def test_a_package_of_another_app_is_refused_and_nothing_changes(self):
+        other = self._package("clinic", "v2")
+        before = npdev_cli._hash_tree(self.target)
+        for force in (False, True):  # --force answers "is it running?", never "is it this app?"
+            with self.assertRaises(npdev_cli.CliError) as refused:
+                npdev_cli.run_upgrade(argparse.Namespace(package=str(other), target=str(self.target), force=force))
+            self.assertIn("'clinic'", str(refused.exception))
+            self.assertIn("'shop'", str(refused.exception))
+        self.assertEqual(before, npdev_cli._hash_tree(self.target))
+
+    def test_check_names_a_package_of_another_app(self):
+        before = npdev_cli._hash_tree(self.target)
+        code, report, _ = self._run(self._package("clinic", "v2"), check=True)
+        self.assertEqual(2, code)
+        self.assertFalse(report["ok"])
+        self.assertEqual(["PACKAGE_OF_ANOTHER_APP"], [d["code"] for d in report["diagnostics"]])
+        self.assertEqual(before, npdev_cli._hash_tree(self.target))
+
+    def test_the_same_app_is_upgraded_and_the_result_says_it_was_not_started(self):
+        code, report, said = self._run(self._package("shop", "v2"))
+        self.assertEqual(0, code)
+        self.assertTrue(report["ok"])
+        self.assertFalse(report["appStarted"])
+        self.assertFalse(report["startChecked"])
+        self.assertIn("did not start the app", report["note"])
+        self.assertIn("did not check that it starts", report["note"])
+        self.assertIn(report["note"], said)
+
+    def test_a_new_install_says_the_same(self):
+        self.target = self.tmp / "second"
+        code, report, said = self._run(self._package("shop", "v3"))
+        self.assertEqual(0, code)
+        self.assertFalse(report["startChecked"])
+        self.assertIn(report["note"], said)
 
 
 if __name__ == "__main__":

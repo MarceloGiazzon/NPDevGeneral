@@ -111,6 +111,27 @@ class HostDeploymentEmitterTest {
         assertFalse(json.path("requiredEnv").has("NPDEV_AUTH_MFA_SECRET_KEY"));
     }
 
+    /** SEC-APPS-6: the app trusts no proxy by default, so the plan of a host that runs one says so. */
+    @Test
+    void aPlatformHostIsToldThereIsOneProxyInFrontAndAPersonsOwnMachineIsNot(@TempDir Path tempDir) throws Exception {
+        for (String target : new String[] {"render-neon", "koyeb-tidb", "cloudflared", "vps"}) {
+            Path definitionDir = Files.createDirectories(tempDir.resolve(target + "-src"));
+            GeneratedDatabasePlan plan = loadPlan(definitionDir, "Postgres");
+            writeHostDefinition(definitionDir, 3, target);
+
+            JsonNode hops = new ObjectMapper()
+                    .readTree(new HostPlanEmitter().emit(null, jwtConfig(), tempDir.resolve(target), plan).toFile())
+                    .path("requiredEnv").path("NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS");
+
+            if (target.startsWith("render") || target.startsWith("koyeb")) {
+                assertEquals("1", hops.path("value").asText(), target);
+                assertEquals("npdev", hops.path("source").asText(), target);
+            } else {
+                assertTrue(hops.isMissingNode(), target);
+            }
+        }
+    }
+
     private static JsonNode jwtConfig() throws Exception {
         return new ObjectMapper().readTree("{\"defaults\":{\"auth.mode\":\"jwt\"}}");
     }

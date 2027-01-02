@@ -194,6 +194,12 @@ class StopAndRestartTests(unittest.TestCase):
             time.sleep(0.3)
         time.sleep(1.0)
 
+    def test_the_value_after_a_password_flag_is_hidden(self):
+        self.assertEqual(jobs.redact_argv(["init", "--db-password", "hunter2", "--db-port", "5432"]),
+                         ["init", "--db-password", "<redacted:password>", "--db-port", "5432"])
+        self.assertEqual(jobs.redact_argv(["--password=hunter2", "--db-user", "me"]),
+                         ["--password=<redacted:password>", "--db-user", "me"])
+
     def test_a_command_with_a_hidden_secret_cannot_be_replayed(self):
         rec = record("20261103T100000Z-secret", status="failed", argv=["tool", "<redacted:api-key>"])
         jobs.write_record(self.root, rec)

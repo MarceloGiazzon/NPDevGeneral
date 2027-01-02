@@ -378,6 +378,13 @@ MFA_SECRET_KEY_WHY = (
 )
 
 
+#: Twin: HostPlanEmitter.TRUSTED_HOPS_WHY (the same words).
+TRUSTED_HOPS_WHY = (
+    "This host puts one proxy of its own in front of the app. The app reads the visitor's address from it, so "
+    "the sign-in attempt limits count each visitor apart. Without it every visitor shares one limit."
+)
+
+
 #: What a jwt app starts with when the operator sets nothing. Twins: AppAuthMode.JWT_* and
 #: HostPlanEmitter.JWT_*_WHY (Java) -- same keys, same order, same values, same words.
 JWT_ENV = (
@@ -484,6 +491,10 @@ def required_env(plan: dict) -> dict[str, dict]:
                    "0.1 CPU and 512 MB the app answered after about 4 minutes. Peak throughput once "
                    "warm is lower; that was not measured.",
         }
+
+    # The app trusts no proxy unless told. A platform host puts its own in front. Twin: HostPlanEmitter.requiredEnv.
+    if target is not None and not target.get("needsBinary"):
+        env["NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS"] = {"value": "1", "source": "npdev", "why": TRUSTED_HOPS_WHY}
 
     return env
 

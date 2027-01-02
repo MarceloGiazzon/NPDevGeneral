@@ -18,9 +18,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * SURF-8: mints the access token the token endpoint hands out -- an ORDINARY app JWT (same signer,
- * claims and verification as a login token), with the user's roles and token version read fresh, and
- * the OAuth-configured lifetime.
+ * SURF-8: mints the access token the token endpoint hands out -- an app JWT (same signer, claims and
+ * verification as a login token) MARKED as an AI assistant's ({@link com.finalexec.auth.McpTokenClaims}), so
+ * it opens the MCP endpoint only and ends with its connection; with the user's roles and token version read
+ * fresh, and the OAuth-configured lifetime.
  *
  * <p>The signer's lifetime is fixed per instance, so one is built per call (a few microseconds; the
  * private key is parsed once). The user must still exist and be active in the identity pack, and still
@@ -60,7 +61,8 @@ public final class OAuthAccessTokenMinter implements OAuthServerController.Acces
     }
 
     @Override
-    public Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime) {
+    public Optional<String> mint(String tenantId, String username, int grantVersion, Duration lifetime, String clientId,
+                                 String grantId) {
         PrivateKey key = privateKey.get();
         if (key == null) {
             throw new IllegalStateException("oauth: npdev.auth.jwt.private-key-path is not configured");
@@ -74,7 +76,7 @@ public final class OAuthAccessTokenMinter implements OAuthServerController.Acces
         Set<String> roles = IdentityRoleLookup.rolesFor(ds, tables, tenantId, username);
         JwtSigner signer = new JwtSigner(objectMapper, key, issuer, audience, lifetime.toSeconds());
         // The version that was checked is the one signed: a sign-out from here on refuses this token too.
-        return Optional.of(signer.sign(tenantId, username, roles, grantVersion));
+        return Optional.of(signer.signMcp(tenantId, username, roles, grantVersion, clientId, grantId));
     }
 
     private IdentityPackTableNames requireTables() {

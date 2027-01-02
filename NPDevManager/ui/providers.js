@@ -45,6 +45,18 @@ function providersStoreUser(user) {
   }
 }
 
+/**
+ * Model ids come from whatever server the person added. An id is a name: no quotes, angle brackets or control
+ * characters, not long, and not something a command line would read as an option. A local server may use a file
+ * path as the id, so spaces and backslashes stay allowed.
+ */
+// The three quote characters are written as escapes: the translation checker reads quotes as the start of a string.
+const AI_MODEL_ID = /^(?!-)[^\u0022\u0027\u0060<>\u0000-\u001f\u007f]{1,200}$/;
+
+function aiSafeModels(models) {
+  return (models || []).filter((m) => m && typeof m.id === "string" && AI_MODEL_ID.test(m.id));
+}
+
 function providersEsc(value) {
   const div = document.createElement("div");
   div.textContent = value == null ? "" : String(value);
@@ -685,7 +697,7 @@ async function providersRefresh() {
     providersRenderStore(keys.store);
   }
   if (providers) aiProviders = providers.providers || [];
-  if (models) aiModels = models.models || [];
+  if (models) aiModels = aiSafeModels(models.models);
   if (presets) aiPresets = presets.presets || [];
   if (bindings) aiBindings = bindings.bindings || [];
   if (usage) aiUsage = usage;

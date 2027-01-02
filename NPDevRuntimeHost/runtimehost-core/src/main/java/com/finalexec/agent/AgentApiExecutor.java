@@ -382,6 +382,10 @@ public final class AgentApiExecutor {
         if (creds.headerName() != null) {
             b.header(creds.headerName(), creds.headerValue());
         }
+        // The MCP endpoint's own loopback call: without this the assistant's token is refused outside /api/mcp.
+        if ("mcp".equals(creds.channel())) {
+            b.header(LoopbackToolCall.HEADER, LoopbackToolCall.secret());
+        }
         return b;
     }
 
@@ -389,7 +393,14 @@ public final class AgentApiExecutor {
         return "http://127.0.0.1:" + localPort.getAsInt();
     }
 
+    /**
+     * One segment of a path. "." and ".." name another address however they are written, and encoding leaves them as
+     * they are, so an assistant could step out of the tool it was given: no record has such an id.
+     */
     private static String enc(String value) {
+        if (".".equals(value) || "..".equals(value)) {
+            throw new IllegalArgumentException("not a valid id: " + value);
+        }
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }

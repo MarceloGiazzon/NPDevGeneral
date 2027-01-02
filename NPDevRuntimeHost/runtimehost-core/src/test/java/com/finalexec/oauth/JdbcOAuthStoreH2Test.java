@@ -176,6 +176,20 @@ class JdbcOAuthStoreH2Test {
     }
 
     @Test
+    void aFamilyIsActiveUntilEveryRowOfItIsRevokedOrExpired() {
+        store.register(client("c-1", T0));
+        store.insertRefresh(refresh("a1", "fam-a", "c-1", "ann", T0, T0.plusSeconds(3600)));
+        assertTrue(store.isFamilyActive("fam-a", T0.plusSeconds(10)));
+        assertTrue(store.markRotated("a1", "a2", T0.plusSeconds(5)));
+        store.insertRefresh(refresh("a2", "fam-a", "c-1", "ann", T0, T0.plusSeconds(3600)));
+        assertTrue(store.isFamilyActive("fam-a", T0.plusSeconds(10)), "rotation keeps the connection");
+        assertFalse(store.isFamilyActive("fam-a", T0.plusSeconds(3600)), "expired");
+        assertFalse(store.isFamilyActive("fam-x", T0), "unknown");
+        store.revokeUserClient("acme", "ann", "c-1", T0.plusSeconds(20));
+        assertFalse(store.isFamilyActive("fam-a", T0.plusSeconds(21)));
+    }
+
+    @Test
     void revokeFamilyRevokesOnlyThatFamilyAndOnlyOnce() {
         store.register(client("c-1", T0));
         store.insertRefresh(refresh("a1", "fam-a", "c-1", "ann", T0, T0.plusSeconds(3600)));

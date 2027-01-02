@@ -193,8 +193,9 @@ password sign-in work regardless. A quick tunnel gets a new address every time, 
 printed the address, and start the app again.
 
 **How many proxies are in front.** The login, signup and password-reset throttles take the client address from
-`X-Forwarded-For`. The default trusts one proxy (the shipped Caddy setup) and reads the right-most entry. If your
-host puts two or more proxies in front, everybody shares one address and a few dozen failed logins lock out all
+`X-Forwarded-For`. By default no proxy is trusted, except one on the same machine as the app. The compose file (its own
+Caddy) and the Render and Koyeb settings set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` to `1`, which reads the right-most
+entry; behind any other proxy set it yourself, or every visitor shares one limit. If your host puts two or more proxies in front, everybody shares one address and a few dozen failed logins lock out all
 users: log one request's header, count the entries your host adds and set `NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS` to
 that number (`0` if the app is exposed with no proxy). NPDev has not measured the count for Render or Koyeb.
 

@@ -7,6 +7,7 @@ mod app_backups;
 mod app_manage;
 mod cloud;
 mod dockersetup;
+mod guard;
 mod log;
 mod npdev;
 mod redact;
@@ -105,31 +106,38 @@ fn is_fake_mode() -> bool {
     npdev::fake_mode()
 }
 
+// The scenario pickers are test tools: a release build does not have these commands at all.
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn fake_doctor_scenarios() -> Vec<&'static str> {
     npdev::fake_doctor_scenario_names()
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn set_fake_doctor_scenario(name: String) {
     *npdev::FAKE_DOCTOR_SCENARIO.lock().expect("lock poisoned") = name;
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn fake_host_scenarios() -> Vec<&'static str> {
     npdev::fake_host_scenario_names()
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn set_fake_host_scenario(name: String) {
     *npdev::FAKE_HOST_SCENARIO.lock().expect("lock poisoned") = name;
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn fake_pack_scenarios() -> Vec<&'static str> {
     npdev::fake_pack_scenario_names()
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 fn set_fake_pack_scenario(name: String) {
     *npdev::FAKE_PACK_SCENARIO.lock().expect("lock poisoned") = name;
@@ -1096,20 +1104,30 @@ async fn gpu_check_bundle(
     npdev::run_gpu_check_bundle(&python, &cli, java_home.as_deref(), &app_dir, &run_id, &out_zip).await
 }
 
+/// Opens a folder in the file manager. Only a folder: "open" on a file can start a program (`open_file`).
 #[tauri::command]
 fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+    let folder = guard::existing_folder(&path)?;
+    app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Opens a report, a log or a note with its default program.
+#[tauri::command]
+fn open_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let file = guard::openable_file(&path)?;
+    app.opener().open_path(file.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Wave 7.2: reads a scenario's `detailReportPath` (an `ai-schema-validation-report.json` or
 /// `ai-beta-gate-report.json`, per `results.json`'s own field) for the Evals tab's row-detail view.
-/// `path` is never operator-typed -- the Evals tab only ever gets it from a `results.json` the CLI
-/// itself just wrote, same trust boundary `verify-run-status`'s "View report" button already applies
-/// to `open_folder` above.
+/// The path comes back from the page, so only a `.json` under the build folder's `evals` (where
+/// `npdev eval` writes) is read.
 #[tauri::command]
 fn read_json_file(path: String) -> Result<Value, String> {
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read {path}: {e}"))?;
+    let file = guard::json_inside(&path, &state::build_root().join("evals"))?;
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("could not read {path}: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("{path} did not parse as JSON: {e}"))
 }
 
@@ -1373,9 +1391,11 @@ fn last_failed_run() -> Option<Value> {
     })
 }
 
+/// The system browser, for `http` and `https` addresses only (Windows would otherwise start whatever the text names).
 #[tauri::command]
 fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+    let url = guard::web_url(&url)?;
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -1420,11 +1440,17 @@ fn signed_in_url(base_url: &str, page: &str, key: Option<&str>) -> String {
 /// `path` opens another page of the app the same way (the Run screen's "Model map" link: "model-map.html").
 #[tauri::command]
 fn open_app_signed_in(app: tauri::AppHandle, base_url: String, app_dir: Option<String>, path: Option<String>) -> Result<(), String> {
+    open_url(app, signed_in_target(&base_url, app_dir.as_deref(), path.as_deref().unwrap_or("")))
+}
+
+/// The address "Open app" opens. The key leaves the Manager with the address, so only an address of this computer
+/// gets it; any other one is opened without it.
+fn signed_in_target(base_url: &str, app_dir: Option<&str>, page: &str) -> String {
     // The Run screen may hold the MODEL folder: its app is the sibling `<name>-app` (npdev init's convention).
-    let key = app_dir.as_deref().and_then(|d| {
+    let key = app_dir.filter(|_| guard::is_this_computer(base_url)).and_then(|d| {
         app_api_key(d).or_else(|| app_api_key(&format!("{}-app", d.trim_end_matches(['\\', '/']))))
     });
-    open_url(app, signed_in_url(&base_url, path.as_deref().unwrap_or(""), key.as_deref()))
+    signed_in_url(base_url, page, key.as_deref())
 }
 
 /// Where an app with username and password sign-in wrote its first administrator (`secrets/FIRST_ADMIN.txt`), or
@@ -1498,6 +1524,7 @@ pub(crate) fn model_dir_of_app(app_dir: &str) -> Option<String> {
 #[tauri::command]
 async fn start_dev(app: tauri::AppHandle, state: State<'_, AppState>, app_dir: String, port: u16) -> Result<(), String> {
     runs::recorded("start-app", async move {
+        check_runnable_folder(&app_dir)?;
         {
             let running = state.running.lock().expect("lock poisoned");
             if running.contains_key(RUN_SCREEN_KEY) {
@@ -2114,6 +2141,15 @@ fn set_inspect_paths(state: State<'_, AppState>, paths: Vec<String>) -> Result<(
     manager.save().map_err(|e| e.to_string())
 }
 
+/// A folder whose own scripts the Manager is about to run: never another machine's. Stub mode runs nothing, and its
+/// fixture folders are not of this computer.
+fn check_runnable_folder(dir: &str) -> Result<(), String> {
+    if npdev::fake_mode() {
+        return Ok(());
+    }
+    guard::local_path(dir).map(|_| ())
+}
+
 /// B5. Streams as `ops-event`. A destructive script carries the SAME acknowledgement token the
 /// generated script demands -- a button is far easier to press than that token is to type, so the
 /// window has to be at least as careful as the terminal (M14's rule).
@@ -2125,6 +2161,7 @@ async fn run_ops_script(
     script: String,
     confirm: Option<String>,
 ) -> Result<(), String> {
+    check_runnable_folder(&app_dir)?;
     let java_home = resolve_java_home(&state);
     let key = format!("ops:{app_dir}:{script}");
     {
@@ -2156,14 +2193,17 @@ async fn run_ops_script(
 /// (a previous Manager session, a terminal, or a Manager instance that was closed and relaunched).
 #[cfg(windows)]
 fn kill_external_app_processes(app_dir: &str) -> Vec<u32> {
-    let needle = app_dir.replace('\'', "''");
-    let script = format!(
-        "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | \
-         Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{needle}') }} | \
-         ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }}"
-    );
+    // An empty name is part of every command line.
+    if app_dir.trim().is_empty() {
+        return Vec::new();
+    }
+    // The folder goes in an environment variable, never into the script text: a folder name is not code.
+    const SCRIPT: &str = "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | \
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:NPDEV_APP_DIR) } | \
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $_.ProcessId }";
     let output = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("NPDEV_APP_DIR", app_dir)
         .output();
     match output {
         Ok(o) => String::from_utf8_lossy(&o.stdout)
@@ -2217,6 +2257,7 @@ async fn stop_app(
 #[tauri::command]
 async fn start_app(app: tauri::AppHandle, state: State<'_, AppState>, app_dir: String) -> Result<(), String> {
     runs::recorded("start-app", async move {
+        check_runnable_folder(&app_dir)?;
         let key = app_dir.clone();
         {
             let mut running = state.running.lock().expect("lock poisoned");
@@ -2340,6 +2381,7 @@ async fn start_engine(state: State<'_, AppState>, root: String, origins: Vec<Str
     if npdev::fake_mode() {
         return Ok(());
     }
+    check_runnable_folder(&root)?;
     let java_home = resolve_java_home(&state);
     let python = resolve_python_exe(&state).await?;
     let cli = resolve_npdev_cli(&state)?;
@@ -2506,24 +2548,44 @@ fn remove_installed_version(state: State<'_, AppState>, tag: String) -> Result<(
 /// Lets someone developing NPDev itself point the Manager straight at a repo checkout on disk --
 /// their own working tree, no download/tag round-trip -- instead of requiring a version already
 /// published as a GitHub tag. Same native-picker pattern as `pick_inspect_folders`.
+///
+/// The Manager runs `NPDevCli/npdev_cli.py` from this folder, so the page never names it: the native dialog here
+/// records what the person picked. None = cancelled.
 #[tauri::command]
-async fn pick_local_repo_folder() -> Option<String> {
-    let handle = rfd::AsyncFileDialog::new()
+async fn pick_local_repo_folder(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let Some(handle) = rfd::AsyncFileDialog::new()
         .set_title("Select an NPDev repo checkout")
         .pick_folder()
-        .await?;
-    Some(handle.path().to_string_lossy().to_string())
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = handle.path().to_string_lossy().to_string();
+    use_local_repo_at(&state, path.clone())?;
+    Ok(Some(path))
 }
 
+/// Switches "Use local repo" back on, with the folder picked before.
 #[tauri::command]
-fn set_local_repo_path(state: State<'_, AppState>, path: String) -> Result<(), String> {
-    let dir = PathBuf::from(&path);
+fn use_local_npdev_repo(state: State<'_, AppState>) -> Result<(), String> {
+    let path = state.manager.lock().expect("lock poisoned").local_repo_path.clone();
+    use_local_repo_at(&state, path.ok_or("no NPDev folder has been picked yet")?)
+}
+
+/// A checkout on this computer: a network folder would run another machine's `npdev_cli.py`.
+fn check_local_repo(path: &str) -> Result<(), String> {
+    let dir = guard::local_path(path)?;
     if !looks_like_npdev_repo(&dir) {
         return Err(format!(
             "{path} does not look like an NPDev repo checkout -- expected NPDevContract, \
              NPDevGenerator, NPDevKernel and NPDevCli folders alongside each other"
         ));
     }
+    Ok(())
+}
+
+fn use_local_repo_at(state: &AppState, path: String) -> Result<(), String> {
+    check_local_repo(&path)?;
     let mut manager = state.manager.lock().expect("lock poisoned");
     manager.local_repo_path = Some(path);
     manager.use_local_repo = true;
@@ -2573,7 +2635,7 @@ fn manager_version_description() -> String {
 }
 
 const VERSION_DESCRIPTION: &str =
-    "0.13.73: Text from the pack list, a model list or an app folder can no longer run in the window. Before that, 0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
+    "0.13.74: The Manager now checks what the window asks it to open, read, remove or download: Open folder opens only folders, links only web pages, and an app's key goes only to an address of this computer. Before that, 0.13.73: Text from the pack list, a model list or an app folder can no longer run in the window. Before that, 0.13.72: Stop sharing says when the tunnel would not stop, and how to close it. Before that, 0.13.71: The link made on the Share screen opens the app: the tunnel goes straight to it. Before that, 0.13.70: When a running app asks for a username and password, Start & stop says so and opens the file with the first ones. Before that, 0.13.69: The Manager finds an app's Control Panel key where apps now keep it, in their secrets folder, which \
      rebuilding an app no longer deletes. Before that, 0.13.68: When a change could lose data, Start & stop now says so and where to read how to keep it (it used to \
      stay on Starting, or say nothing while the app ran). Before that, 0.13.67: New app can start from a ready-made app (Appointments, Field service, Small shop) and shows what to \
      try first, and it already proposes the folder to create it in. Adding a ready-made part says who does its work \
@@ -2587,7 +2649,7 @@ const VERSION_DESCRIPTION: &str =
 /// alongside `manager_version_description` on every bump. The timestamp half is NOT hand-maintained
 /// here: `build.rs` stamps `NPDEV_MANAGER_BUILD_TIMESTAMP` at compile time, so a rebuild without a
 /// version bump is still visible at a glance instead of looking identical to the last one.
-const CURRENT_VERSION_TITLE: &str = "Security: outside text cannot run in the window";
+const CURRENT_VERSION_TITLE: &str = "Security: the window asks, the Manager checks";
 
 #[tauri::command]
 fn manager_build_stamp() -> String {
@@ -4995,7 +5057,9 @@ the blast radius needs a baseline to diff against"
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             is_fake_mode,
+            #[cfg(debug_assertions)]
             fake_doctor_scenarios,
+            #[cfg(debug_assertions)]
             set_fake_doctor_scenario,
             check_doctor,
             support_report,
@@ -5051,6 +5115,7 @@ the blast radius needs a baseline to diff against"
             gpu_check_show,
             gpu_check_bundle,
             open_folder,
+            open_file,
             read_json_file,
             open_url,
             open_app_signed_in,
@@ -5062,7 +5127,7 @@ the blast radius needs a baseline to diff against"
             set_current_version,
             remove_installed_version,
             pick_local_repo_folder,
-            set_local_repo_path,
+            use_local_npdev_repo,
             use_downloaded_npdev_version,
             local_repo_config,
             manager_home_path,
@@ -5080,7 +5145,9 @@ the blast radius needs a baseline to diff against"
             pack_search,
             pack_change,
             pack_export_copy,
+            #[cfg(debug_assertions)]
             fake_pack_scenarios,
+            #[cfg(debug_assertions)]
             set_fake_pack_scenario,
             pick_inspect_folders,
             get_inspect_paths,
@@ -5113,7 +5180,9 @@ the blast radius needs a baseline to diff against"
             providers_remove,
             providers_test,
             providers_export,
+            #[cfg(debug_assertions)]
             fake_host_scenarios,
+            #[cfg(debug_assertions)]
             set_fake_host_scenario,
             rebuild_app_engine,
             // The Scrap Manager (Phase D) + the engine (D9)
@@ -5213,6 +5282,74 @@ mod super_user_key_tests {
         std::fs::write(dir.join("secrets").join("SUPER_USER_KEY.txt"), "kept\n").unwrap();
         assert_eq!(super_user_key_of_app(dir.to_str().unwrap()).as_deref(), Some("kept"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The commands check their own arguments (guard.rs has the rules and their tests).
+#[cfg(test)]
+mod argument_check_tests {
+    use super::guard::tests::{file, scratch};
+
+    #[test]
+    fn read_json_file_does_not_read_a_file_of_the_persons_choosing_by_the_page() {
+        let dir = scratch("read-json");
+        let outside = file(&dir, "secret.json");
+        assert!(super::read_json_file(outside).is_err(), "only the reports under the build folder's evals are read");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_local_repo_is_an_npdev_checkout_on_this_computer() {
+        let dir = scratch("local-repo");
+        let path = dir.to_string_lossy().into_owned();
+        assert!(super::check_local_repo(&path).is_err(), "not a checkout yet");
+        for module in ["NPDevContract", "NPDevGenerator", "NPDevKernel", "NPDevCli"] {
+            std::fs::create_dir_all(dir.join(module)).unwrap();
+        }
+        assert!(super::check_local_repo(&path).is_ok());
+        for remote in ["\\\\server\\share\\npdev", "//server/share/npdev", "npdev"] {
+            assert!(super::check_local_repo(remote).unwrap_err().contains("network paths"), "{remote}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn scripts_run_only_from_a_folder_of_this_computer() {
+        let dir = scratch("runnable");
+        assert!(super::check_runnable_folder(&dir.to_string_lossy()).is_ok());
+        for remote in ["\\\\server\\share\\app", "//server/share/app", "app"] {
+            // On Linux "//server/share" is an ordinary local path.
+            if cfg!(windows) || remote != "//server/share/app" {
+                assert!(super::check_runnable_folder(remote).is_err(), "{remote}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_app_key_goes_only_to_this_computer() {
+        let dir = scratch("signed-in");
+        std::fs::create_dir_all(dir.join("secrets")).unwrap();
+        std::fs::write(dir.join("secrets").join("api-key.env"), "NPDEV_AUTH_API_KEYS=k123=admin:ADMIN\n").unwrap();
+        let app_dir = dir.to_string_lossy().into_owned();
+        for local in ["http://localhost:8097", "http://127.0.0.1:8097/"] {
+            assert!(super::signed_in_target(local, Some(&app_dir), "").ends_with("#npdev-key=k123"), "{local}");
+        }
+        for remote in ["https://example.com", "http://localhost@example.com", "http://192.168.0.9:8097"] {
+            assert!(!super::signed_in_target(remote, Some(&app_dir), "").contains("k123"), "{remote}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PowerShell also takes the typographic quotes as quotes, so a folder name must never be part of the script.
+    /// The planted text only prints a number; before the fix it came back as a "stopped" process id.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_name_is_never_run_by_the_force_stop() {
+        for quote in ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'] {
+            let folder = format!("C:\\no-such-folder\\x{quote}) }}; Write-Output 4242; #");
+            assert_eq!(super::kill_external_app_processes(&folder), Vec::<u32>::new(), "{quote:?}");
+        }
     }
 }
 

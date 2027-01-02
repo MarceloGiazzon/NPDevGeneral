@@ -94,6 +94,17 @@ class AgentTaskToolTest {
     }
 
     @Test
+    void anIdThatNamesAnotherAddressIsRefusedAndNothingIsCalled() throws Exception {
+        AgentToolCatalog.AgentTool get = tool("[ { \"tasks\": true } ]", "get_task");
+        for (String id : List.of(".", "..")) {
+            assertEquals(400, executor().execute(get, Map.of("executionId", id), CREDS).status(), id);
+        }
+        assertTrue(calls.isEmpty(), "nothing may be called: " + calls);
+        assertEquals(200, executor().execute(get, Map.of("executionId", "a..b"), CREDS).status());
+        assertEquals("/api/tasks/a..b", calls.get(0).rawPath());
+    }
+
+    @Test
     void operationsNarrowTheOffer() throws Exception {
         assertEquals(List.of("list_my_tasks"), AgentToolCatalog.toolsFor(
                 model("[ { \"tasks\": true, \"operations\": [\"list\"] } ]"), Set.of())

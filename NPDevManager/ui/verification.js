@@ -82,7 +82,7 @@ function actionCell(item) {
   if (!item) return "";
   const report = item.lastRun && item.lastRun.reportPath;
   const reportBtn = report
-    // Local report file -- opens with its default app (same open_folder the Monitor uses for logs).
+    // Local report file -- opens with its default app (open_file takes reports and logs, nothing that runs).
     ? `<button class="btn ghost" data-report="${verifyEsc(report)}">View report</button>`
     : `<button class="btn ghost" disabled>View report</button>`;
   return `<div style="display:flex;gap:6px">${runButtonHtml(item)}${reportBtn}</div>`;
@@ -220,7 +220,7 @@ function verifyRenderTable() {
     <th>Typical</th><th>Last result</th><th>Last run</th><th>Last duration</th><th>Actions</th>
   </tr></thead><tbody>${rows}</tbody></table>`;
   wrap.querySelectorAll("[data-report]").forEach((btn) =>
-    btn.addEventListener("click", () => vInvoke("open_folder", { path: btn.dataset.report })));
+    btn.addEventListener("click", () => vInvoke("open_file", { path: btn.dataset.report })));
   wireRunButtons(wrap);
   wrap.hidden = false;
 }

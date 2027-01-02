@@ -127,6 +127,42 @@ class ChangePasswordControllerTest {
         }
     }
 
+    /** SEC-APPS-7: guessing the current password with a stolen session is limited like the sign-in. */
+    @Test
+    void theCurrentPasswordCannotBeGuessedWithoutLimit() throws Exception {
+        MockMvc mvc = mockMvc();
+        for (int attempt = 0; attempt < 10; attempt++) {
+            changePassword(mvc, "guess-" + attempt).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").value("invalid_old_password"));
+        }
+        changePassword(mvc, "guess-11").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error").value("too_many_attempts"))
+                .andExpect(header().exists("Retry-After"));
+        // Once locked, the right password is refused too: a locked window cannot be used to keep probing.
+        changePassword(mvc, "old-password").andExpect(status().isTooManyRequests());
+    }
+
+    /** The good case: a few typing mistakes do not lock anybody out, and success forgets them. */
+    @Test
+    void afterAFewMistakesTheRightPasswordStillChangesItAndTheCountStartsAgain() throws Exception {
+        MockMvc mvc = mockMvc();
+        for (int attempt = 0; attempt < 9; attempt++) {
+            changePassword(mvc, "typo-" + attempt).andExpect(status().isBadRequest());
+        }
+        changePassword(mvc, "old-password").andExpect(status().isOk());
+        for (int attempt = 0; attempt < 10; attempt++) {
+            changePassword(mvc, "typo-" + attempt).andExpect(status().isBadRequest());
+        }
+    }
+
+    private org.springframework.test.web.servlet.ResultActions changePassword(MockMvc mvc, String oldPassword)
+            throws Exception {
+        return mvc.perform(post("/api/auth/change-password")
+                .requestAttr("npdev.auth.claims", Map.of("sub", "ada"))
+                .contentType("application/json")
+                .content("{\"oldPassword\":\"" + oldPassword + "\",\"newPassword\":\"brand-new-password\"}"));
+    }
+
     @Test
     void wrongOldPasswordIsRejectedAndHashIsUnchanged() throws Exception {
         mockMvc().perform(post("/api/auth/change-password")

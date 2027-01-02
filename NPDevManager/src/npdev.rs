@@ -164,6 +164,7 @@ const FIXTURE_GPU_CHECK_HISTORY: &str = include_str!("../fixtures/gpu-check-hist
 /// without restarting the Manager or ever having a real broken machine to test on.
 pub static FAKE_DOCTOR_SCENARIO: Mutex<String> = Mutex::new(String::new());
 
+#[cfg(debug_assertions)]
 pub fn fake_doctor_scenario_names() -> Vec<&'static str> {
     vec![
         "doctor-all-green",
@@ -366,6 +367,41 @@ pub async fn run_doctor(
     parse_single_json(&output.stdout, &output.stderr, "doctor")
 }
 
+const DB_PASSWORD_ENV: &str = "NPDEV_DB_PASSWORD";
+
+/// The database password to hand over in the environment: a command line can be read by every program of this user.
+/// An installed NPDev version from before the variable would ignore it, so that one still gets the flag.
+fn db_password_env<'a>(npdev_cli: &Path, password: Option<&'a str>, args: &mut Vec<String>) -> Option<&'a str> {
+    let password = password.filter(|p| !p.is_empty())?;
+    if std::fs::read_to_string(npdev_cli).is_ok_and(|text| text.contains(DB_PASSWORD_ENV)) {
+        return Some(password);
+    }
+    args.push("--db-password".into());
+    args.push(password.into());
+    None
+}
+
+#[cfg(test)]
+mod db_password_env_tests {
+    use super::db_password_env;
+
+    #[test]
+    fn the_password_is_on_the_command_line_only_for_a_cli_that_cannot_read_the_variable() {
+        let dir = crate::guard::tests::scratch("db-password");
+        let (new, old) = (dir.join("new.py"), dir.join("old.py"));
+        std::fs::write(&new, "os.environ.get(\"NPDEV_DB_PASSWORD\")").unwrap();
+        std::fs::write(&old, "args.db_password").unwrap();
+        let mut args = Vec::new();
+        assert_eq!(db_password_env(&new, Some("pw"), &mut args), Some("pw"));
+        assert!(args.is_empty());
+        assert_eq!(db_password_env(&new, Some(""), &mut args), None);
+        assert!(args.is_empty());
+        assert_eq!(db_password_env(&old, Some("pw"), &mut args), None);
+        assert_eq!(args, ["--db-password", "pw"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// M13: the same five database checks, against a connection the user is still TYPING.
 ///
 /// Deliberately `npdev db test-connection` rather than any logic here: the CLI shares one code path
@@ -402,18 +438,20 @@ pub async fn run_db_test_connection(
     ];
     // Same rule as run_init: forward only what the user actually typed, so the CLI's per-engine
     // defaults stay in charge. Probing a blank host would test something the app will never use.
-    for (flag, value) in [("--db-host", db_host), ("--db-user", db_user), ("--db-password", db_password)] {
+    for (flag, value) in [("--db-host", db_host), ("--db-user", db_user)] {
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             args.push(flag.into());
             args.push(value.into());
         }
     }
+    let password_env = db_password_env(npdev_cli, db_password, &mut args);
     if let Some(port) = db_port.filter(|p| *p > 0) {
         args.push("--db-port".into());
         args.push(port.to_string());
     }
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     let output = build_command(python_exe, npdev_cli, &borrowed, java_home, None)
+        .envs(password_env.map(|p| (DB_PASSWORD_ENV, p)))
         .output_recorded()
         .await
         .map_err(|e| format!("could not test the connection: {e}"))?;
@@ -572,12 +610,13 @@ pub async fn run_init(
     // Each connection field is forwarded only when the user actually typed one, so the CLI's own
     // per-engine defaults stay in charge. Passing an empty --db-host would override a good default
     // with nothing, which is the shape of bug where a UI "helpfully" sends blanks.
-    for (flag, value) in [("--db-host", db_host), ("--db-user", db_user), ("--db-password", db_password)] {
+    for (flag, value) in [("--db-host", db_host), ("--db-user", db_user)] {
         if let Some(value) = value.filter(|v| !v.is_empty()) {
             args.push(flag.into());
             args.push(value.into());
         }
     }
+    let password_env = db_password_env(npdev_cli, db_password, &mut args);
     if let Some(port) = db_port.filter(|p| *p > 0) {
         args.push("--db-port".into());
         args.push(port.to_string());
@@ -591,6 +630,7 @@ pub async fn run_init(
     }
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     let output = build_command(python_exe, npdev_cli, &borrowed, java_home, None)
+        .envs(password_env.map(|p| (DB_PASSWORD_ENV, p)))
         .output_recorded()
         .await
         .map_err(|e| format!("could not run init: {e}"))?;
@@ -1792,6 +1832,7 @@ pub async fn run_monitor_engine(
 /// state a user most often lands on first: nothing shared yet, and two things to fix.
 pub static FAKE_HOST_SCENARIO: Mutex<String> = Mutex::new(String::new());
 
+#[cfg(debug_assertions)]
 pub fn fake_host_scenario_names() -> Vec<&'static str> {
     vec!["needs-fixing", "clean", "live", "engine-mismatch", "deploy-written"]
 }
@@ -2302,6 +2343,7 @@ pub async fn run_verification_run_item(
 /// resolved packs, none deprecated.
 pub static FAKE_PACK_SCENARIO: Mutex<String> = Mutex::new(String::new());
 
+#[cfg(debug_assertions)]
 pub fn fake_pack_scenario_names() -> Vec<&'static str> {
     vec!["normal", "deprecated"]
 }

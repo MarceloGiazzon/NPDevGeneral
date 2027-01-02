@@ -105,6 +105,13 @@ public final class JdbcOAuthStore implements OAuthStore {
     }
 
     @Override
+    public boolean isFamilyActive(String familyId, Instant now) {
+        return queryOne("SELECT COUNT(*) FROM " + REFRESH
+                        + " WHERE family_id = ? AND revoked_at IS NULL AND expires_at > ?",
+                rs -> rs.getLong(1), familyId, now).orElse(0L) > 0;
+    }
+
+    @Override
     public int revokeFamily(String familyId, Instant at) {
         return update("UPDATE " + REFRESH + " SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL",
                 at, familyId);

@@ -398,7 +398,7 @@
     },
     "signature": {
       "type": "object",
-      "description": "PACK-8 Step 5: cryptographic signature of the pack's content digest. The digest is the same SHA-256 tree hash PackCache computes for content-addressed storage; the signature is that digest signed with a keypair (Ed25519 or SHA256withRSA). The public key is embedded so a consumer can verify without out-of-band key distribution. When present, `npdev pack add` verifies the signature against the cached digest and refuses on mismatch.",
+      "description": "PACK-8 Step 5: cryptographic signature of the pack's content digest. The digest is the same SHA-256 tree hash PackCache computes for content-addressed storage; the signature is that digest signed with a keypair (Ed25519 or SHA256withRSA). The public key is embedded, so a match shows only that the content is what that key signed, not who signed it: trust comes from a key the consumer pins in npdev-trust.json. When present, `npdev pack add` refuses a signature that does not match the content and reports a matching one as self-signed.",
       "properties": {
         "algorithm": {
           "type": "string",

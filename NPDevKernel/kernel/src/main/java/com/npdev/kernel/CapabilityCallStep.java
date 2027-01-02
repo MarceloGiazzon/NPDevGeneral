@@ -133,9 +133,12 @@ final class CapabilityCallStep {
         // REG-338 / REG-330: a createConcept / updateConcept step must pass the concept's row-level and
         // field-level write rules as the flow's actor, exactly as the REST write does -- the adapter
         // below never consults them. They answer before any invariant does (REG-363), as on the REST write.
+        // A call that reaches the record store without being one of those steps is held to the same rules.
         FlowStepDefinition.ConceptWrite conceptWrite = step.getConceptWrite();
-        if (conceptWrite != null && runner.conceptGateway() != null) {
-            CapabilityError rowScopeDenied = rowWriteDenial(runner, flow, step, args, state, effectiveContext);
+        if (runner.conceptGateway() != null) {
+            CapabilityError rowScopeDenied = conceptWrite != null
+                    ? rowWriteDenial(runner, flow, step, args, state, effectiveContext)
+                    : directStoreDenial(runner, step, args, state, effectiveContext);
             if (rowScopeDenied != null) {
                 runner.traceFailedStep(
                         traceMeta,
@@ -411,10 +414,7 @@ final class CapabilityCallStep {
         if (actor == null || conceptName == null || conceptName.isBlank()) {
             return null;
         }
-        Map<String, Object> data = new java.util.LinkedHashMap<>();
-        for (Map.Entry<?, ?> entry : payload.entrySet()) {
-            data.put(String.valueOf(entry.getKey()), entry.getValue());
-        }
+        Map<String, Object> data = stringKeys(payload);
         try {
             if (CapabilityInvoker.onlyAddsARow(step)) {
                 runner.conceptGateway().authorizeFlowInsert(conceptName, data, actor);
@@ -424,19 +424,80 @@ final class CapabilityCallStep {
             }
             return null;
         } catch (com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException denied) {
-            return new CapabilityError(
-                    "CAPABILITY_WRITE_SCOPE_DENIED",
-                    denied.getMessage(),
-                    CapabilityErrorKind.AUTH,
-                    Map.of(
-                            "capability", step.getCapability(),
-                            "operation", step.getOperation(),
-                            "adapterId", step.getCapabilityAdapterId() == null ? "" : step.getCapabilityAdapterId(),
-                            "concept", conceptName,
-                            "gatewayCode", denied.code()
-                    )
-            );
+            return writeDenied(step, conceptName, denied.getMessage(), denied.code());
         }
+    }
+
+    /**
+     * A call to the record store that the model did not write as createConcept / updateConcept. The store applies no
+     * access rule, so the authoring layer refuses such a step (REG-393); a flow definition that reaches the kernel with
+     * one anyway is held to the rules here. For a flow run for a person, {@code save} into the flow's own concept is
+     * judged as createConcept / updateConcept are (row, field and closed-record rules, then the status change). Every
+     * other operation reads or removes records past their rules, and a save that names its concept may spell one the
+     * rules do not know, so both are refused. The platform (a {@code runAs: "system"} flow) is not limited.
+     */
+    private static CapabilityError directStoreDenial(
+            KernelRunner runner,
+            FlowStepDefinition step,
+            List<Object> args,
+            Map<String, Object> state,
+            ExecutionContext effectiveContext
+    ) {
+        if (!CapabilityInvoker.isPersistenceCall(step)) {
+            return null;
+        }
+        ExecutionContext actor = FlowActor.writeCheckContext(state, effectiveContext);
+        if (actor == null) {
+            return null;
+        }
+        String concept = Objects.toString(state.get("_npdevEntityName"), "");
+        if (!"save".equalsIgnoreCase(step.getOperation().trim()) || args == null || args.size() != 1
+                || !(args.get(0) instanceof Map<?, ?> payload) || concept.isBlank()) {
+            return new CapabilityError(
+                    "CAPABILITY_DIRECT_STORE_DENIED",
+                    "A flow running for a person reaches records only through createConcept, updateConcept, "
+                            + "readConcept, listConcepts and deleteConcept",
+                    CapabilityErrorKind.AUTH,
+                    Map.of("capability", step.getCapability(), "operation", step.getOperation()));
+        }
+        Map<String, Object> data = stringKeys(payload);
+        com.npdev.kernel.concepts.ConceptGateway gateway = runner.conceptGateway();
+        try {
+            gateway.authorizeFlowWrite(concept, null, data, false, actor);
+            com.npdev.kernel.concepts.ConceptSemanticDecision statusChange = gateway
+                    .previewFlowWrite(concept, data, false, CapabilityInvoker.flowStateTenantId(state), actor, actor)
+                    .map(com.npdev.kernel.concepts.FlowWritePreview::transitionRefusal)
+                    .orElse(null);
+            return statusChange == null
+                    ? null
+                    : writeDenied(step, concept, statusChange.message(), statusChange.code());
+        } catch (com.npdev.kernel.concepts.ConceptGatewayAccessDeniedException denied) {
+            return writeDenied(step, concept, denied.getMessage(), denied.code());
+        }
+    }
+
+    private static CapabilityError writeDenied(
+            FlowStepDefinition step, String conceptName, String message, String gatewayCode) {
+        return new CapabilityError(
+                "CAPABILITY_WRITE_SCOPE_DENIED",
+                message,
+                CapabilityErrorKind.AUTH,
+                Map.of(
+                        "capability", step.getCapability(),
+                        "operation", step.getOperation(),
+                        "adapterId", step.getCapabilityAdapterId() == null ? "" : step.getCapabilityAdapterId(),
+                        "concept", conceptName,
+                        "gatewayCode", gatewayCode
+                )
+        );
+    }
+
+    private static Map<String, Object> stringKeys(Map<?, ?> payload) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : payload.entrySet()) {
+            out.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        return out;
     }
 
     /** What the check-and-write of one step came to: the invariants it broke, else the capability's answer. */

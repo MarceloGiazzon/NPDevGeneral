@@ -103,6 +103,8 @@ public class OAuthGoogleController {
     private final ModelHolder modelHolder;
     /** SEC-14: reported to the login page so it can render the e-mail signup form; false in the test-only constructors. */
     private final boolean signupEnabled;
+    /** Reported to the login page too: whether a provider sign-in creates an account for someone who has none. */
+    private final boolean oauthSignupEnabled;
     /** B38: the one place that knows the app's public address. */
     private final PublicBaseUrl publicBaseUrl;
 
@@ -131,12 +133,13 @@ public class OAuthGoogleController {
             @Value("${npdev.auth.oauth.github.user-emails-endpoint:https://api.github.com/user/emails}") String githubUserEmailsEndpoint,
             @Value("${npdev.auth.oauth.state-ttl-seconds:600}") long stateTtlSeconds,
             @Value("${npdev.auth.signup.enabled:false}") boolean signupEnabled,
-            @Value("${npdev.auth.oauth.signup-enabled:true}") boolean oauthSignupEnabled,
+            @Value("${npdev.auth.oauth.signup-enabled:false}") boolean oauthSignupEnabled,
             Environment environment,
             PublicBaseUrl publicBaseUrl
     ) throws Exception {
         this.publicBaseUrl = publicBaseUrl;
         this.signupEnabled = signupEnabled;
+        this.oauthSignupEnabled = oauthSignupEnabled;
         this.expirySeconds = expirySeconds;
         this.dataSource = dataSource;
         this.modelHolder = modelHolder;
@@ -227,6 +230,7 @@ public class OAuthGoogleController {
         this.dataSource = dataSource;
         this.modelHolder = modelHolder;
         this.signupEnabled = false;
+        this.oauthSignupEnabled = false;
         this.publicBaseUrl = new PublicBaseUrl("");
     }
 
@@ -244,6 +248,7 @@ public class OAuthGoogleController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("providers", entries);
         body.put("signupEnabled", signupEnabled);
+        body.put("oauthSignupEnabled", oauthSignupEnabled);
         return ResponseEntity.ok(body);
     }
 
@@ -429,7 +434,8 @@ public class OAuthGoogleController {
      * the app root. Static so the test suite can pin it directly.
      */
     static String sanitizeNext(String next) {
-        if (next == null) {
+        // A browser drops tabs and line breaks from an address, so "/<tab>/host" would read as "//host".
+        if (next == null || next.chars().anyMatch(Character::isISOControl)) {
             return "/";
         }
         String candidate = next.trim();

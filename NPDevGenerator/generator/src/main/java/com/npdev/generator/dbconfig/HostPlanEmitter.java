@@ -45,6 +45,11 @@ public final class HostPlanEmitter {
             + "change it on a later deploy: a new value cannot read the secrets stored under the old one, so those users "
             + "would have to enrol again. `npdev host deploy --ssh` and `--api` make and keep it for you.";
 
+    /** Why a platform host is told there is one proxy in front. Twin: {@code npdev_host.TRUSTED_HOPS_WHY}. */
+    static final String TRUSTED_HOPS_WHY =
+            "This host puts one proxy of its own in front of the app. The app reads the visitor's address from it, so "
+            + "the sign-in attempt limits count each visitor apart. Without it every visitor shares one limit.";
+
     /** What {@code requiredEnv} says about a jwt app's sign-in settings. Twins: {@code npdev_host.JWT_*_WHY}. */
     static final String JWT_ISSUER_WHY =
             "Written into every sign-in token and checked on every request. Any name works; changing it signs everyone out.";
@@ -257,6 +262,12 @@ public final class HostPlanEmitter {
                     + "about 45% in NPDev's measurement (native, 9 boots); in a container limited to "
                     + "0.1 CPU and 512 MB the app answered after about 4 minutes. Peak throughput once "
                     + "warm is lower; that was not measured.");
+        }
+
+        // SEC-APPS-6: the app trusts no proxy unless told. A platform host puts its own in front of the app.
+        // Twin: npdev_host.required_env (Python) -- same key order, same text.
+        if (target.isPresent() && target.get().needsBinary() == null) {
+            resolved(env, "NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS", "1", TRUSTED_HOPS_WHY);
         }
 
         return env;

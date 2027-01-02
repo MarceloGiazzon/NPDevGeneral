@@ -766,7 +766,7 @@ function renderProgress() {
     const s = hostingState.progress[step.id] || { status: "pending" };
     const mark = { pending: "…", running: "…", done: "✓", skipped: "–", error: "✗" }[s.status] || "…";
     return `
-      <div class="progress-step ${s.status}">
+      <div class="progress-step ${escapeHtml(s.status)}">
         <span class="mark">${mark}</span>
         <span class="name">${escapeHtml(step.label)}</span>
         ${s.detail ? `<span class="detail">${escapeHtml(s.detail)}</span>` : ""}

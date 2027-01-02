@@ -89,9 +89,13 @@
   var params = new URLSearchParams(window.location.search);
   // Mirror of the server's open-redirect guard: only same-origin relative paths survive.
   function safeNext(value) {
+    // A browser drops tabs and line breaks from an address, so "/<tab>/host" would read as "//host".
     if (!value || value.charAt(0) !== "/" || value.charAt(1) === "/" || value.indexOf("://") !== -1
-        || value.indexOf("\\") !== -1) { return "/"; }
-    return value;
+        || value.indexOf("\\") !== -1 || /[\u0000-\u001f\u007f-\u009f]/.test(value)) { return "/"; }
+    // Whatever the text looks like, what the browser would open has to be this site.
+    try {
+      return new URL(value, window.location.origin).origin === window.location.origin ? value : "/";
+    } catch (e) { return "/"; }
   }
   var returnUrl = safeNext(params.get("next"));
   // FORM P5-T2: a user whose role has an experience lands in /x/<experience>/; everyone else (ADMIN, a role
@@ -327,10 +331,12 @@
     // SEC-14: self-signup by email is opt-in; the form only exists when the server says it is on.
     if (cfg && cfg.signupEnabled) { signupForm.classList.remove("hidden"); }
     var providers = (cfg && cfg.providers) || [];
-    signupAvailable = !!(cfg && cfg.signupEnabled) || providers.length > 0;
+    // A provider button signs in existing accounts; it creates one only when the server says so.
+    var providerSignup = providers.length > 0 && !!cfg.oauthSignupEnabled;
+    signupAvailable = !!(cfg && cfg.signupEnabled) || providerSignup;
     if (signupAvailable && !mfaActive) { tabBar.classList.remove("hidden"); }
     if (providers.length === 0) { return; }
-    document.getElementById("signupProviderNote").classList.remove("hidden");
+    if (providerSignup) { document.getElementById("signupProviderNote").classList.remove("hidden"); }
     if (!mfaActive) { divider.classList.remove("hidden"); }
     providers.forEach(function (p) {
       var button = document.createElement("button");

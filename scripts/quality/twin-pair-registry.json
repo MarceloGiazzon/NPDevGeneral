@@ -776,7 +776,8 @@
         "NPDEV_AUTH_JWT_ISSUER",
         "NPDEV_AUTH_JWT_AUDIENCE",
         "NPDEV_AUTH_JWT_PUBLICKEYPATH",
-        "NPDEV_AUTH_JWT_PRIVATEKEYPATH"
+        "NPDEV_AUTH_JWT_PRIVATEKEYPATH",
+        "NPDEV_CLIENT_ADDRESS_TRUSTED_HOPS"
       ],
       "caseSensitive": true,
       "files": [

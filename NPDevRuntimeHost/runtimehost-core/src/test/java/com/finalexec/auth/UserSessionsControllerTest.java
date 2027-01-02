@@ -37,12 +37,12 @@ class UserSessionsControllerTest {
         dataSource = new UrlDataSource(url);
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             s.execute("CREATE TABLE identity_users (id UUID PRIMARY KEY, tenant_id VARCHAR(120), "
-                    + "username VARCHAR(120), token_version INT)");
+                    + "username VARCHAR(120), token_version INT, active BOOLEAN DEFAULT TRUE)");
             s.execute("CREATE TABLE identity_user_sessions (id UUID PRIMARY KEY, tenant_id VARCHAR(120), "
                     + "session_id VARCHAR(64) UNIQUE, user_id UUID, created_at TIMESTAMP, last_seen_at TIMESTAMP, "
                     + "user_agent VARCHAR(300), ip_address VARCHAR(64), revoked_at TIMESTAMP)");
-            s.execute("INSERT INTO identity_users VALUES (UUID '11111111-1111-1111-1111-111111111111', '" + TENANT + "', 'ada', 0)");
-            s.execute("INSERT INTO identity_users VALUES (UUID '22222222-2222-2222-2222-222222222222', '" + TENANT + "', 'bob', 0)");
+            s.execute("INSERT INTO identity_users VALUES (UUID '11111111-1111-1111-1111-111111111111', '" + TENANT + "', 'ada', 0, TRUE)");
+            s.execute("INSERT INTO identity_users VALUES (UUID '22222222-2222-2222-2222-222222222222', '" + TENANT + "', 'bob', 0, TRUE)");
         }
         Map<String, CompiledConcept> concepts = new LinkedHashMap<>();
         concepts.put("identity::User", new CompiledConcept("User", "User", "identity_users", List.of()));
@@ -138,6 +138,28 @@ class UserSessionsControllerTest {
         assertEquals(404, controller.revoke(as("ada", null), "zzzzzz").getStatusCode().value());
         assertEquals(404, controller.revoke(as("ada", null), "ab").getStatusCode().value(), "too short to name a session");
         assertEquals(401, controller.list(new MockHttpServletRequest()).getStatusCode().value());
+    }
+
+    /** SEC-APPS-4: a token ended by a password change or "sign out everywhere" reads and ends nothing. */
+    @Test
+    void aRevokedTokenNeitherListsNorEndsSessions() throws Exception {
+        String victims = open("ada", "Phone");
+        MockHttpServletRequest stolen = as("ada", null);
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("sub", "ada");
+        claims.put("tenant_id", TENANT);
+        claims.put("iat", 1_000L);
+        claims.put("tv", 0);
+        stolen.setAttribute("npdev.auth.claims", claims);
+        assertEquals(200, controller.list(stolen).getStatusCode().value(), "while it is current the token works");
+
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("UPDATE identity_users SET token_version = 1 WHERE username = 'ada'");
+        }
+
+        assertEquals(401, controller.list(stolen).getStatusCode().value());
+        assertEquals(401, controller.revoke(stolen, victims.substring(victims.length() - 6)).getStatusCode().value());
+        assertFalse(IdentityRoleLookup.isSessionRevoked(victims, dataSource, tables, TENANT));
     }
 
     @Test

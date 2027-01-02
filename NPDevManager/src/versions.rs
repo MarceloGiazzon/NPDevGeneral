@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::state;
+use crate::{guard, state};
 
 const REPO: &str = "MarceloGiazzon/NPDevGeneral";
 const TAG_CACHE_TTL_SECS: u64 = 60 * 60; // 1 hour -- unauthenticated GitHub API is rate-limited.
@@ -64,9 +64,13 @@ fn now_epoch_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs()
 }
 
-fn read_cache() -> Option<TagCache> {
+fn read_cache_of_any_age() -> Option<TagCache> {
     let text = std::fs::read_to_string(tag_cache_path()).ok()?;
-    let cache: TagCache = serde_json::from_str(&text).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn read_cache() -> Option<TagCache> {
+    let cache = read_cache_of_any_age()?;
     if now_epoch_secs().saturating_sub(cache.fetched_at_epoch_secs) < TAG_CACHE_TTL_SECS {
         Some(cache)
     } else {
@@ -207,6 +211,8 @@ pub async fn install_version(
     tag: &str,
     on_progress: impl Fn(u64, Option<u64>) + Send + 'static,
 ) -> Result<(), String> {
+    // The tag becomes a folder name and part of the download address, so it is checked before either is built.
+    listed_tag(tag).await?;
     let dest = state::versions_dir().join(tag);
     if dest.exists() {
         return Err(format!("{tag} is already installed"));
@@ -368,13 +374,43 @@ pub fn remove_version(app_state: &state::AppState, tag: &str) -> Result<(), Stri
             "{tag} is the current version -- switch to another installed version first"
         ));
     }
-    let dir = state::versions_dir().join(tag);
+    let dir = removable_dir(&state::versions_dir(), &manager.versions, tag)?;
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
     }
     manager.versions.retain(|v| v.tag != tag);
     manager.save().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// The folder "Remove" may delete: the one of an installed version, never a path the caller composed.
+pub fn removable_dir(versions_dir: &Path, installed: &[state::InstalledVersion], tag: &str) -> Result<PathBuf, String> {
+    guard::release_tag(tag)?;
+    if !installed.iter().any(|v| v.tag == tag) {
+        return Err(format!("{tag} is not installed"));
+    }
+    Ok(versions_dir.join(tag))
+}
+
+/// "Download" takes only a version GitHub listed.
+fn check_listed(tag: &str, tags: &[TagInfo]) -> Result<(), String> {
+    guard::release_tag(tag)?;
+    if !tags.iter().any(|t| t.name == tag) {
+        return Err(format!("{tag} is not in the list of NPDev versions -- press Refresh and pick one from the list"));
+    }
+    Ok(())
+}
+
+/// `check_listed` against the list the picker was filled from (the cache, however old: asking GitHub again costs one
+/// request per tag of an hourly limit), and against a fresh one only when that list does not have the tag.
+async fn listed_tag(tag: &str) -> Result<(), String> {
+    guard::release_tag(tag)?;
+    if let Some(cache) = read_cache_of_any_age() {
+        if check_listed(tag, &cache.tags).is_ok() {
+            return Ok(());
+        }
+    }
+    check_listed(tag, &list_tags(false).await?)
 }
 
 pub fn set_current_version(app_state: &state::AppState, tag: &str) -> Result<(), String> {
@@ -388,9 +424,39 @@ pub fn set_current_version(app_state: &state::AppState, tag: &str) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::github_get;
+    use super::{check_listed, github_get, removable_dir, TagInfo};
 
     const URL: &str = "https://api.github.com/repos/x/y/tags";
+
+    #[test]
+    fn remove_takes_only_an_installed_version() {
+        let root = std::path::Path::new("versions-root");
+        let installed = ["beta1.5", "beta1.6", ".", ".."]
+            .map(|tag| crate::state::InstalledVersion { tag: tag.to_string(), installed_at: String::new() });
+        assert_eq!(removable_dir(root, &installed, "beta1.5").unwrap(), root.join("beta1.5"));
+        for bad in ["beta1.7", "beta1.5.", "", ".", "..", "../x", "..\\..\\Documents", "C:\\Users", "/home"] {
+            assert!(removable_dir(root, &installed, bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn download_takes_only_a_listed_version() {
+        let tags = vec![TagInfo { name: "beta1.5".to_string(), committed_at: String::new() }];
+        assert!(check_listed("beta1.5", &tags).is_ok());
+        for bad in ["beta1.4", "beta1.5/../../x", ""] {
+            assert!(check_listed(bad, &tags).is_err(), "{bad:?}");
+        }
+    }
+
+    /// The download command itself refuses before it builds a path or an address (no network, nothing written).
+    #[tokio::test]
+    async fn install_refuses_a_name_that_is_not_a_version() {
+        let app_state = crate::state::AppState::new();
+        for bad in ["../x", "..\\..\\x", "beta1.5/../../x"] {
+            let error = super::install_version(&app_state, bad, |_, _| {}).await.unwrap_err();
+            assert!(error.contains("is not a version name"), "{error}");
+        }
+    }
 
     #[test]
     fn a_token_becomes_a_sensitive_bearer_header_that_debug_output_does_not_show() {
